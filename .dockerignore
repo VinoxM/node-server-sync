@@ -12,8 +12,7 @@ node_modules/
 .git/
 Dockerfile
 .dockerignore
-README.md
-Todo.md
+*.md
 .gitattributes
 .gitignore
 scripts/

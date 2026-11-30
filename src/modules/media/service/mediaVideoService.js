@@ -235,7 +235,11 @@ export async function removeVideoBatch(videoIds) {
         try {
             await removeVideo(videoId);
         } catch (error) {
-            Tracer.tryStreamMessage(error.message, 'message:error');
+            if (__isError(error)) {
+                __log.error(`[Remove Video Batch] Remove video[${videoId}] failed.`, error);
+            }
+            const msg = error?.msg || 'Remove video failed.';
+            Tracer.tryStreamMessage(`Video[${videoId}]: ${msg}`, 'message:error');
         }
     }
 }
