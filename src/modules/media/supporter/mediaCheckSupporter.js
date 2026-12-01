@@ -1,4 +1,8 @@
 import { checkHeaderInside } from "#utils/preCheckUtil.js";
+import { NEED_AUTH_CLIENT } from "#constants/authorizationConst.js";
+import { decodeAuthorization } from "#modules/authorization/authorizationService.js";
+import { MEDIA_CATEGORY_TYPE } from "#modules/media/constants/mediaConst.js";
+import videosRep from "#modules/media/repository/videosRep.js";
 
 /**
  * 媒体模块通信校验辅助器定义
@@ -19,6 +23,9 @@ const MEDIA_SECRET = Object.freeze({
     DISPLAY_INSIDE: 'mAou5820.media.display-inside'
 });
 
+/** 默认允许访问私密媒体资源的客户端白名单 */
+const DEFAULT_INSIDE_AUTH_CLIENTS = Object.freeze([NEED_AUTH_CLIENT.MEDIA, NEED_AUTH_CLIENT.MANAGE]);
+
 /**
  * 判断当前请求是否为内部访问请求（请求头 `inside` 为 `1`）
  * @param {import('express').Request} req - Express 请求对象
@@ -26,6 +33,41 @@ const MEDIA_SECRET = Object.freeze({
  */
 export function isInsideRequest(req) {
     return parseInt(req.headers['inside']) === 1;
+}
+
+/**
+ * 构造仅在私密主题请求 (`inside === 1`) 时触发鉴权的 `needAuth` 配置对象
+ * 普通主题 (`inside !== 1`) 免登录放行，私密主题强制校验指定客户端的登录态
+ * @param {string[]} [clients] - 允许访问的客户端白名单，默认同时允许 MEDIA 与 MANAGE
+ * @returns {Readonly<import('#types/routeTypes.d.ts').ApiNeedAuthConfig>}
+ */
+export function needAuthWhenInside(clients = DEFAULT_INSIDE_AUTH_CLIENTS) {
+    return Object.freeze({
+        clients: Object.freeze([...clients]),
+        when: ({ requestHeaders }) => parseInt(requestHeaders['inside']) === 1
+    });
+}
+
+/**
+ * 按视频所属分类的隔离类型执行资源级纵深鉴权：
+ * - 普通分类视频 (`categories.type === 0`) 或视频不存在：直接放行（不影响游客播放普通视频）
+ * - 私密分类视频 (`categories.type === 1`)：要求请求携带有效登录态且客户端在白名单内，否则抛出 401
+ * @param {import('#types/routeTypes.d.ts').ApiRequest} req - Express 请求对象
+ * @param {number|string} videoId - 视频 ID
+ * @param {readonly string[]} [allowedClients] - 允许访问的客户端白名单
+ * @returns {Promise<void>}
+ */
+export async function ensureVideoAccess(req, videoId, allowedClients = DEFAULT_INSIDE_AUTH_CLIENTS) {
+    if (__isBlank(videoId)) return;
+    const row = await videosRep.selectCategoryTypeByVideoId(videoId);
+    if (!row || row.type !== MEDIA_CATEGORY_TYPE.INSIDE) {
+        return;
+    }
+    const userInfo = await decodeAuthorization(req);
+    if (!userInfo || (__isNotEmptyArray(allowedClients) && !allowedClients.includes(userInfo.clientId))) {
+        __throwMessage('Permission denied.', -401, 401);
+    }
+    req.userInfo = userInfo;
 }
 
 /**

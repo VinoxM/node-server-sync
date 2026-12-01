@@ -376,6 +376,19 @@ export default {
     },
 
     /**
+     * 查询指定视频所属分类的隔离类型 (0: 普通, 1: 私密)
+     * @param {number|string} videoId - 视频主键 ID
+     * @returns {Promise<{ type: number }|null>}
+     */
+    selectCategoryTypeByVideoId: videoId => {
+        const sql = `SELECT tc.type `
+            + `FROM videos tv `
+            + `INNER JOIN categories tc ON tc.id=tv.category_id `
+            + `WHERE tv.id=?`;
+        return __sqliteDB.selectOne(sql, [videoId], null, dbName);
+    },
+
+    /**
      * 按视频 ID 数组批量查询播放历史展示所需的视频基础信息、封面及可用源数量
      * @param {number[]} videoIds - 视频 ID 数组
      * @param {boolean} isInside - 是否内部私密分类

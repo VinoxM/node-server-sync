@@ -18,8 +18,25 @@ interface ApiResponse extends Response {
   [key: string]: any;
 }
 
-interface ApiNeedAuthConfig {
-  clients: Array<string>;
+/** 鉴权前条件断言使用的不可变请求上下文（AUTHORIZATION 阶段 req.body 尚未解析） */
+export interface ApiAuthRequestContext {
+  readonly requestHeaders: Readonly<Record<string, string | string[] | undefined>>;
+  readonly requestQuery: Readonly<Record<string, any>>;
+  readonly requestParams: Readonly<Record<string, string>>;
+}
+
+/** 鉴权后二次校验使用的不可变上下文（包含已校验通过的用户载荷） */
+export interface ApiAuthVerifyContext extends ApiAuthRequestContext {
+  readonly userInfo: Readonly<UserInfo>;
+}
+
+export interface ApiNeedAuthConfig {
+  /** 允许访问的客户端 ID 白名单（省略或空数组时不限制客户端类型） */
+  clients?: Array<string>;
+  /** 鉴权前条件断言：返回 false 时跳过鉴权，缺省默认执行鉴权 */
+  when?: (ctx: ApiAuthRequestContext) => boolean;
+  /** 鉴权后权限校验（可选）：返回 false 时拒绝并返回 401 */
+  verify?: (ctx: ApiAuthVerifyContext) => boolean | Promise<boolean>;
 }
 
 export interface ApiRouteConfig {

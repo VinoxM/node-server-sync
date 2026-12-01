@@ -11,11 +11,12 @@ import {
     updatePlaylistVideoSort, updatePlaylistVideoSortBatch
 } from '#modules/media/service/mediaPlaylistService.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
-import { needAuthSingleClient } from '#common/constants/authorizationConst.js';
-import { isInsideRequest, managementSupporter } from '#modules/media/supporter/mediaCheckSupporter.js';
+import { NEED_AUTH_CLIENT, needAuthSingleClient } from '#common/constants/authorizationConst.js';
+import { ensureVideoAccess, isInsideRequest, managementSupporter, needAuthWhenInside } from '#modules/media/supporter/mediaCheckSupporter.js';
 
 const { POST } = apiMethodConst;
 const needAuth = needAuthSingleClient.MANAGE;
+const needInsideAuth = needAuthWhenInside([NEED_AUTH_CLIENT.MANAGE]);
 const { checkInsideSecret } = managementSupporter;
 
 /**
@@ -31,10 +32,14 @@ export default defineRoutes({
     "/getByVideo": {
         method: POST,
         ignoreSecret: true,
+        needAuth: needInsideAuth,
         allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotBlank(req, 'videoId'),
-        callback: async (/** @type {ApiRequest} */ req) => getPlaylistsByVideoId(req.body.videoId)
+        callback: async (/** @type {ApiRequest} */ req) => {
+            await ensureVideoAccess(req, req.body.videoId, [NEED_AUTH_CLIENT.MANAGE]);
+            return getPlaylistsByVideoId(req.body.videoId);
+        }
     },
 
     /**
@@ -44,6 +49,7 @@ export default defineRoutes({
     "/getSearch": {
         method: POST,
         ignoreSecret: true,
+        needAuth: needInsideAuth,
         allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => searchPlaylist(req.body, isInsideRequest(req))

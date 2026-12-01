@@ -25,12 +25,13 @@ import {
     getUserMediaPlayHistory,
     saveMediaVideoProgress
 } from '#modules/media/service/mediaProgressService.js';
-import { needAuthSingleClient } from '#constants/authorizationConst.js';
-import { displaySupporter, isInsideRequest } from '#modules/media/supporter/mediaCheckSupporter.js';
+import { NEED_AUTH_CLIENT, needAuthSingleClient } from '#constants/authorizationConst.js';
+import { displaySupporter, ensureVideoAccess, isInsideRequest, needAuthWhenInside } from '#modules/media/supporter/mediaCheckSupporter.js';
 
 const { GET, POST } = apiMethodConst;
 
 const needAuth = needAuthSingleClient.MEDIA;
+const needInsideAuth = needAuthWhenInside([NEED_AUTH_CLIENT.MEDIA, NEED_AUTH_CLIENT.MANAGE]);
 const { needSecret, checkInsideSecret } = displaySupporter;
 
 /**
@@ -46,8 +47,10 @@ export default defineRoutes({
         method: GET,
         ignoreSecret: true,
         allowCIDR,
+        needAuth: needInsideAuth,
         ignoreAccessPrint: true,
         ignoreReturnPrint: true,
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: (/** @type {ApiRequest} */ req) => videosRep.countForCardView(isInsideRequest(req))
     },
 
@@ -59,6 +62,7 @@ export default defineRoutes({
         method: POST,
         ignoreSecret: true,
         allowCIDR,
+        needAuth: needInsideAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = await decodeAuthorization(req);
@@ -73,6 +77,7 @@ export default defineRoutes({
         method: POST,
         ignoreSecret: true,
         allowCIDR,
+        needAuth: needInsideAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: (/** @type {ApiRequest} */ req) => categoriesRep.selectByInside(isInsideRequest(req)).then(({ data }) => data)
     },
@@ -85,6 +90,7 @@ export default defineRoutes({
         method: POST,
         ignoreSecret: true,
         allowCIDR,
+        needAuth: needInsideAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'categoryId') && checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => {
             const categoryId = req.body['categoryId'];
@@ -106,6 +112,7 @@ export default defineRoutes({
         method: POST,
         ignoreSecret: true,
         allowCIDR,
+        needAuth: needInsideAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'categoryId') && checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => {
             const { videoId, categoryId } = req.body;
@@ -124,7 +131,10 @@ export default defineRoutes({
         needSecret,
         allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'videoId'),
-        callback: (/** @type {ApiRequest} */ req) => videosRep.selectForPlay(req.body.videoId)
+        callback: async (/** @type {ApiRequest} */ req) => {
+            await ensureVideoAccess(req, req.body.videoId);
+            return videosRep.selectForPlay(req.body.videoId);
+        }
     },
 
     /**
@@ -136,7 +146,10 @@ export default defineRoutes({
         needSecret,
         allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'videoId'),
-        callback: async (/** @type {ApiRequest} */ req) => videoMinioRep.selectSourceByVideoId(req.body['videoId']).then(({ data }) => data)
+        callback: async (/** @type {ApiRequest} */ req) => {
+            await ensureVideoAccess(req, req.body['videoId']);
+            return videoMinioRep.selectSourceByVideoId(req.body['videoId']).then(({ data }) => data);
+        }
     },
 
     /**
@@ -148,7 +161,10 @@ export default defineRoutes({
         needSecret,
         allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'videoId'),
-        callback: async (/** @type {ApiRequest} */ req) => videoMinioRep.selectBarrageByVideoId(req.body['videoId']).then(({ data }) => data)
+        callback: async (/** @type {ApiRequest} */ req) => {
+            await ensureVideoAccess(req, req.body['videoId']);
+            return videoMinioRep.selectBarrageByVideoId(req.body['videoId']).then(({ data }) => data);
+        }
     },
 
     /**
@@ -268,7 +284,10 @@ export default defineRoutes({
         needSecret,
         allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkQueryKeyNotBlank(req, 'videoId'),
-        callback: (/** @type {ApiRequest} */ req) => getPlaylistByVideoId(req.query.videoId)
+        callback: async (/** @type {ApiRequest} */ req) => {
+            await ensureVideoAccess(req, req.query.videoId);
+            return getPlaylistByVideoId(req.query.videoId);
+        }
     },
 
     // ================= 播放历史与进度相关 =================
