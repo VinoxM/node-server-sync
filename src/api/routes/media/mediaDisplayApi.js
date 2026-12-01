@@ -6,8 +6,7 @@ import videoTagMapRep from '#modules/media/repository/videoTagMapRep.js';
 import {
     checkBodyKeyMatch,
     checkBodyKeyNotBlank, checkBodyKeyNotEmptyArray,
-    checkBodyKeysNotBlank, checkHeaderInside,
-    checkQueryKeyNotBlank
+    checkBodyKeysNotBlank, checkQueryKeyNotBlank
 } from '#utils/preCheckUtil.js';
 import { checkVideoFilterRules } from '#modules/media/service/mediaFilterService.js';
 import { checkCategoryExistsByInside, searchVideos } from '#modules/media/service/mediaVideoService.js';
@@ -19,23 +18,13 @@ import { decodeAuthorization } from '#modules/authorization/authorizationService
 import { addUserFavorites, checkFavorites, getUserFavorites, removeUserFavorites } from '#modules/media/service/mediaFavoritesService.js';
 import { FAVORITES_TARGET_TYPE } from '#modules/media/constants/favoritesConst.js';
 import { getPlaylistByVideoId } from '#modules/media/service/mediaPlaylistService.js';
-import { NEED_AUTH_CLIENT } from '#constants/authorizationConst.js';
+import { needAuthSingleClient } from '#constants/authorizationConst.js';
+import { displaySupporter, isInsideRequest } from '#modules/media/supporter/mediaCheckSupporter.js';
 
 const { GET, POST } = apiMethodConst;
 
-const needAuth = { clients: [NEED_AUTH_CLIENT.MEDIA] };
-
-/** 获取媒体前台展示模块通信秘钥 */
-const needSecret = () => "mAou5820.media.display";
-const insideDisplaySecret = "mAou5820.media.display-inside";
-
-function checkInsideHeader(req) {
-    return checkHeaderInside(req, needSecret(), insideDisplaySecret);
-}
-
-function isInsideRequest(req) {
-    return parseInt(req.headers['inside']) === 1;
-}
+const needAuth = needAuthSingleClient.MEDIA;
+const { needSecret, checkInside } = displaySupporter;
 
 /**
  * 媒体视频前台展示、播放与检索路由模块 (`/media/display/*`)
@@ -63,7 +52,7 @@ export default defineRoutes({
         method: POST,
         ignoreSecret: true,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInsideHeader(req),
+        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req),
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = await decodeAuthorization(req);
             return searchVideos(req.body, isInsideRequest(req), userInfo?.id);
@@ -77,7 +66,7 @@ export default defineRoutes({
         method: POST,
         ignoreSecret: true,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInsideHeader(req),
+        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req),
         callback: (/** @type {ApiRequest} */ req) => categoriesRep.selectByInside(isInsideRequest(req)).then(({ data }) => data)
     },
 
@@ -89,7 +78,7 @@ export default defineRoutes({
         method: POST,
         ignoreSecret: true,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'categoryId') && checkInsideHeader(req),
+        preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'categoryId') && checkInside(req),
         callback: async (/** @type {ApiRequest} */ req) => {
             const categoryId = req.body['categoryId'];
             const inside = parseInt(req.headers['inside']);
@@ -110,7 +99,7 @@ export default defineRoutes({
         method: POST,
         ignoreSecret: true,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'categoryId') && checkInsideHeader(req),
+        preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'categoryId') && checkInside(req),
         callback: async (/** @type {ApiRequest} */ req) => {
             const { videoId, categoryId } = req.body;
             const inside = parseInt(req.headers['inside']);
@@ -187,7 +176,7 @@ export default defineRoutes({
         ignoreSecret: true,
         allowCIDR,
         needAuth,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInsideHeader(req),
+        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req),
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = await decodeAuthorization(req);
             userInfo || __throwMessage('Permission denied.', -401, 401);
@@ -203,7 +192,7 @@ export default defineRoutes({
         ignoreSecret: true,
         allowCIDR,
         needAuth,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInsideHeader(req),
+        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req),
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = await decodeAuthorization(req);
             userInfo || __throwMessage('Permission denied.', -401, 401);
