@@ -39,20 +39,22 @@
 
 ## 三、API 接口契约
 
+> **架构对齐说明**：后端已将原 `mediaManagementApi.js` 拆分为 `src/api/routes/media/manage/*` 模块，并抽象出 [mediaCheckSupporter.js](file:///home/coder/workspace/.gitea/node-server/src/modules/media/supporter/mediaCheckSupporter.js)（提供 `isInsideRequest`、`managementSupporter.{needSecret, checkInsideSecret}`、`displaySupporter.{needSecret, checkInsideSecret}`）。Tag 管理路由统一归口到 [tagManageApi.js](file:///home/coder/workspace/.gitea/node-server/src/api/routes/media/manage/tagManageApi.js)，鉴权统一复用 `needAuthSingleClient.MANAGE`。
+
 ### 1. 查询指定分类下的 Tag 列表（复用现有接口，无需改动）
 - **路径**：`POST /media/display/getTags`（[mediaDisplayApi.js](file:///home/coder/workspace/.gitea/node-server/src/api/routes/media/mediaDisplayApi.js)）
-- **鉴权与隔离**：`ignoreSecret: true` + `checkInsideHeader(req)` + `allowCIDR`
+- **鉴权与隔离**：`ignoreSecret: true` + `displaySupporter.checkInsideSecret(req)` + `allowCIDR`
 - **请求体**：`{ categoryId: number, videoId?: number }`（已强制校验 `categoryId` 非空）
 - **响应数据**：`Array<{ id: number, name: string, usageCount: number }>`（按 `usage_count DESC, name ASC` 排序）
 
 ### 2. 级联删除 Tag 及其关联视频（新增）
-- **路径**：`POST /media/manage/tag/delete`（[mediaManagementApi.js](file:///home/coder/workspace/.gitea/node-server/src/api/routes/media/mediaManagementApi.js)）
+- **路径**：`POST /media/manage/tag/delete`（[tagManageApi.js](file:///home/coder/workspace/.gitea/node-server/src/api/routes/media/manage/tagManageApi.js)）
 - **鉴权与隔离**：
-  - `ignoreSecret: true` + `checkHeaderInside(req, needSecret(), insideManagementSecret)`（与 `/playlist/*` 一致）
-  - `needAuth`（`NEED_AUTH_CLIENT.MANAGE`）
+  - **`ignoreSecret: true`** + `preCheck` 内调用 `managementSupporter.checkInsideSecret(req)`（注意：`needSecretFilter` 优先级高于 `preCheck`，使用 `checkInsideSecret` 区分普通/私密密钥时**必须**配置 `ignoreSecret: true`，不可同时配置 `needSecret`，否则 `inside=1` 的 Maple 请求会被 `needSecretFilter` 拦截）
+  - `needAuth: needAuthSingleClient.MANAGE`
   - `allowCIDR`
-  - **`maybeStream: true`**（与 `/author/delete`、`/videos/deleteBatch` 一致，支持 SSE 流式推送进度与单条失败信息）
-- **参数校验**：`checkBodyKeysNotBlank(req, ['id', 'categoryId'])`
+  - **`maybeStream: true`**（与 `authorManageApi.js` 的 `/delete`、`videoManageApi.js` 的 `/deleteBatch` 一致，支持 SSE 流式推送进度与单条失败信息）
+- **参数校验**：`checkInsideSecret(req) && checkBodyKeysNotBlank(req, ['id', 'categoryId'])`
 - **请求体**：
   ```json
   {
@@ -62,10 +64,10 @@
   ```
 - **核心处理流程**：
   1. 解析 `inside = isInsideRequest(req) ? 1 : 0`，调用 `checkCategoryExistsByInside(categoryId, inside)` 校验分类合法性与主题匹配。
-  2. 校验 `tagsRep.selectOneById(id)` 存在（不存在可直接抛错或幂等返回）。
+  2. 校验 `tagsRep.selectOneById(id)` 存在（不存在直接 `__throwMessage('Tag not found.')`）。
   3. 查询当前 `categoryId` 下关联该 `tagId` 的所有 `videoIds`（`videoTagMapRep.selectVideoIdsByTagId(id, categoryId)`）。
-  4. 调用现有 `removeVideoBatch(videoIds)` 执行级联删除（建议在批量删除中适度推送 `Tracer.tryStreamMessage` 进度/心跳，避免大批量删除时连接长时间静默超时）。
-  5. 再次查询 `videoTagMapRep.existsAnyVideoByTagId(id)`：
+  4. 调用现有 `removeVideoBatch(videoIds)` 执行级联删除（已修复 `error?.msg || 'Remove video failed.'` SSE 错误推送；建议在视频量较大时适度推送 `Tracer.tryStreamMessage` 进度/心跳，避免大批量删除时连接长时间静默超时）。
+  5. 再次查询当前 `categoryId` 下剩余视频数（`remainingVideos`）及全库引用状态 `videoTagMapRep.existsAnyVideoByTagId(id)`：
      - 若全库无任何视频再引用该 `id`，执行 `tagsRep.deleteOne(id)`，标记 `tagDeleted: true`；
      - 若仍存在其他分类引用或未删除成功的视频，保留 `tags` 表记录，标记 `tagDeleted: false`。
 - **响应数据**：
@@ -76,11 +78,11 @@
     "tagDeleted": true
   }
   ```
-  > 注：`remainingVideos` 可通过再次查询当前 `categoryId` 下该 `tagId` 剩余关联视频数获得，便于前端提示部分视频因处于上传/分析状态未能删除。
+  > 注：`remainingVideos` 为再次查询当前 `categoryId` 下该 `tagId` 剩余关联视频数，便于前端提示部分视频因处于上传/分析状态未能删除。
 
 ### 3. 清理孤儿 Tag（新增）
-- **路径**：`POST /media/manage/tag/clean`（[mediaManagementApi.js](file:///home/coder/workspace/.gitea/node-server/src/api/routes/media/mediaManagementApi.js)）
-- **鉴权与隔离**：`needSecret`、`needAuth`（`NEED_AUTH_CLIENT.MANAGE`）、`allowCIDR`
+- **路径**：`POST /media/manage/tag/clean`（[tagManageApi.js](file:///home/coder/workspace/.gitea/node-server/src/api/routes/media/manage/tagManageApi.js)）
+- **鉴权与隔离**：`needSecret`（`managementSupporter.needSecret`）、`needAuth: needAuthSingleClient.MANAGE`、`allowCIDR`
 - **请求体**：`{}`（无必填参数，孤儿标签不归属任何分类）
 - **核心处理流程**：
   1. 先调用 `videoTagMapRep.deleteDirtyVideoTagMapping()` 清理指向已不存在视频的脏映射记录。
@@ -92,6 +94,9 @@
     "unusedTags": 185
   }
   ```
+
+### 4. 兼容保留既有脏映射清理路由
+- 现有 `POST /media/manage/videosTagMapping/clean`（允许 `NEED_AUTH_CLIENT.MANAGE` 与 `NEED_AUTH_CLIENT.API_POST`）保留不变，通过将 [tagManageApi.js](file:///home/coder/workspace/.gitea/node-server/src/api/routes/media/manage/tagManageApi.js) 的 `basePath` 调整为 `"/media/manage"`，在同一文件内同时承载 `/videosTagMapping/clean`、`/tag/delete`、`/tag/clean` 三个端点，保证向后兼容。
 
 ---
 
@@ -128,10 +133,12 @@
     - 记录日志并返回 `{ dirtyMappings, unusedTags }`
 
 ### 3. 路由层
-- [ ] 修改 `src/api/routes/media/mediaManagementApi.js`
-  - [ ] 导入 `deleteTag`、`cleanUnusedTags`
-  - [ ] 注册 `POST /media/manage/tag/delete`（含 `checkHeaderInside`、`needAuth`、`maybeStream: true`、`checkBodyKeysNotBlank(req, ['id', 'categoryId'])`）
-  - [ ] 注册 `POST /media/manage/tag/clean`（含 `needSecret`、`needAuth`）
+- [ ] 修改 `src/api/routes/media/manage/tagManageApi.js`
+  - [ ] 复用 `managementSupporter.{needSecret, checkInsideSecret}`、`isInsideRequest`（来自 `#modules/media/supporter/mediaCheckSupporter.js`）及 `needAuthSingleClient.MANAGE`
+  - [ ] 导入 `deleteTag`、`cleanUnusedTags`（来自 `#modules/media/service/mediaVideoService.js`）与 `checkBodyKeysNotBlank`（来自 `#utils/preCheckUtil.js`）
+  - [ ] 将 `basePath` 调整为 `"/media/manage"`，保留既有 `POST /videosTagMapping/clean` 兼容路由
+  - [ ] 注册 `POST /tag/delete`（`ignoreSecret: true`、`needAuth`、`allowCIDR`、`maybeStream: true`、`preCheck: req => checkInsideSecret(req) && checkBodyKeysNotBlank(req, ['id', 'categoryId'])`）
+  - [ ] 注册 `POST /tag/clean`（`needSecret`、`needAuth`、`allowCIDR`）
 
 ### 4. 数据库索引升迁
 - [ ] 在 `resource/execution/` 下新增 `idx_tag_video` 建索引脚本并在存量 `media.db` 验证执行无误

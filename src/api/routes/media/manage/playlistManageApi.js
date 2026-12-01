@@ -16,7 +16,7 @@ import { isInsideRequest, managementSupporter } from '#modules/media/supporter/m
 
 const { POST } = apiMethodConst;
 const needAuth = needAuthSingleClient.MANAGE;
-const { needSecret, checkInside } = managementSupporter;
+const { checkInsideSecret } = managementSupporter;
 
 /**
  * 媒体后台播单管理路由模块 (`/media/manage/playlist/*`)
@@ -30,9 +30,9 @@ export default defineRoutes({
      */
     "/getByVideo": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req)
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotBlank(req, 'videoId'),
         callback: async (/** @type {ApiRequest} */ req) => getPlaylistsByVideoId(req.body.videoId)
     },
@@ -43,9 +43,9 @@ export default defineRoutes({
      */
     "/getSearch": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req),
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => searchPlaylist(req.body, isInsideRequest(req))
     },
 
@@ -55,10 +55,10 @@ export default defineRoutes({
      */
     "/create": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         needAuth,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req)
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeysNotBlank(req, ['categoryId', 'title']),
         callback: async (/** @type {ApiRequest} */ req) => createPlaylist(req.body.categoryId, req.body.title)
     },
@@ -69,10 +69,10 @@ export default defineRoutes({
      */
     "/updateTitle": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         needAuth,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req)
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeysNotBlank(req, ['id', 'title']),
         callback: async (/** @type {ApiRequest} */ req) => updatePlaylistTitle(req.body.id, req.body.title)
     },
@@ -83,10 +83,10 @@ export default defineRoutes({
      */
     "/remove": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         needAuth,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req)
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotBlank(req, 'id'),
         callback: async (/** @type {ApiRequest} */ req) => removePlaylist(req.body.id)
     },
@@ -97,10 +97,10 @@ export default defineRoutes({
      */
     "/videos": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         needAuth,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req)
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotBlank(req, 'id'),
         callback: async (/** @type {ApiRequest} */ req) => getPlaylistById(req.body.id)
     },
@@ -111,10 +111,10 @@ export default defineRoutes({
      */
     "/addVideo": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         needAuth,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req)
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeysNotBlank(req, ['id', 'videoId']),
         callback: async (/** @type {ApiRequest} */ req) => addPlaylistVideo(req.body.id, req.body.videoId, req.body.sort)
     },
@@ -125,10 +125,10 @@ export default defineRoutes({
      */
     "/addVideoBatch": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         needAuth,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req)
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotEmptyArray(req, 'arr'),
         callback: async (/** @type {ApiRequest} */ req) => addPlaylistVideoBatch(req.body.arr)
     },
@@ -139,10 +139,10 @@ export default defineRoutes({
      */
     "/updateVideoSort": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         needAuth,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req)
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeysNotBlank(req, ['id', 'videoId', 'sort']),
         callback: async (/** @type {ApiRequest} */ req) => updatePlaylistVideoSort(req.body.id, req.body.videoId, req.body.sort)
     },
@@ -153,10 +153,10 @@ export default defineRoutes({
      */
     "/updateVideoSortBatch": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         needAuth,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req)
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotEmptyArray(req, "arr"),
         callback: async (/** @type {ApiRequest} */ req) => updatePlaylistVideoSortBatch(req.body.arr)
     },
@@ -167,10 +167,10 @@ export default defineRoutes({
      */
     "/removeVideo": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         needAuth,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req)
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeysNotBlank(req, ['id', 'videoId']),
         callback: async (/** @type {ApiRequest} */ req) => removePlaylistVideo(req.body.id, req.body.videoId)
     },
@@ -181,10 +181,10 @@ export default defineRoutes({
      */
     "/removeVideoBatch": {
         method: POST,
-        needSecret,
+        ignoreSecret: true,
         needAuth,
         allowCIDR,
-        preCheck: (/** @type {ApiRequest} */ req) => checkInside(req)
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotBlank(req, 'id') && checkBodyKeyNotEmptyArray(req, 'videos'),
         callback: async (/** @type {ApiRequest} */ req) => removePlaylistVideos(req.body.id, req.body.videos)
     }
