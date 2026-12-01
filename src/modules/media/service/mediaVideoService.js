@@ -49,8 +49,26 @@ export async function searchVideos(body, isInside, userId) {
     const videoStatus = __isNotBlank(status) && typeof status !== 'boolean' && Object.values(MEDIA_VIDEO_STATUS).includes(Number(status))
         ? Number(status)
         : undefined;
-    const record = await videosRep.selectForSearch(isInside, title, categoryId, authorId, tags, videoStatus, pageNum, pageSize, needTotalSize, userId, orderBy).then(({ data }) => data);
-    const total = await videosRep.countForSearch(isInside, title, categoryId, authorId, tags, videoStatus);
+    const rawTagList = Array.isArray(tags) ? tags : (__isNotBlank(tags) ? [tags] : []);
+    const uniqueTagNames = Array.from(new Set(rawTagList.filter(t => __isNotBlank(t))));
+    let tagIds = [];
+    if (uniqueTagNames.length > 0) {
+        tagIds = await tagsRep.selectIdsByNames(uniqueTagNames);
+        if (tagIds.length < uniqueTagNames.length) {
+            return { record: [], total: 0, pageNum, pageSize };
+        }
+    }
+    if (Number(pageNum) === 1 && Number(pageSize) > 0) {
+        const record = await videosRep.selectForSearch(isInside, title, categoryId, authorId, tagIds, videoStatus, pageNum, pageSize, needTotalSize, userId, orderBy).then(({ data }) => data);
+        const total = record.length < Number(pageSize)
+            ? record.length
+            : await videosRep.countForSearch(isInside, title, categoryId, authorId, tagIds, videoStatus);
+        return { record, total, pageNum, pageSize };
+    }
+    const [record, total] = await Promise.all([
+        videosRep.selectForSearch(isInside, title, categoryId, authorId, tagIds, videoStatus, pageNum, pageSize, needTotalSize, userId, orderBy).then(({ data }) => data),
+        videosRep.countForSearch(isInside, title, categoryId, authorId, tagIds, videoStatus)
+    ]);
     return { record, total, pageNum, pageSize };
 }
 

@@ -15,6 +15,19 @@ export default {
     },
 
     /**
+     * 根据标签名称数组批量查询对应的标签 ID 列表
+     * @param {string[]} names - 标签名称数组
+     * @returns {Promise<number[]>}
+     */
+    selectIdsByNames: async names => {
+        if (__isEmptyArray(names)) return [];
+        const placeholders = names.map(() => '?').join(',');
+        const sql = `SELECT id FROM tags WHERE name IN (${placeholders})`;
+        const { data } = await __sqliteDB.selectAll(sql, names, null, dbName);
+        return (data || []).map(d => d.id);
+    },
+
+    /**
      * 插入一个新标签
      * @param {string} tag - 标签文本
      * @returns {Promise<ExecResult>}

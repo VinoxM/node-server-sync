@@ -218,7 +218,7 @@ export default {
      * @param {string} [title] - 标题模糊匹配
      * @param {number} [categoryId] - 分类 ID
      * @param {number} [authorId] - 创作者 ID
-     * @param {string|string[]} [tagNames] - 标签名称或列表
+     * @param {number[]} [tagIds] - 标签 ID 列表
      * @param {number} [status] - 状态筛选
      * @param {number} [pageNum] - 当前页码
      * @param {number} [pageSize] - 每页条数
@@ -227,7 +227,7 @@ export default {
      * @param {{ type?: 'totalSize'|'uploadTime', asc?: boolean }} [orderBy] - 排序配置
      * @returns {Promise<QueryResult<{ id: number, uniqueId: string, title: string, authorId: number, categoryId: number, uploadTime: string, status: number, createTime: string, totalSize?: string, category: string, author: string, cover: string, favorites?: number }>>}
      */
-    selectForSearch: (isInside, title, categoryId, authorId, tagNames, status, pageNum, pageSize, needTotalSize = false, userId, orderBy) => {
+    selectForSearch: (isInside, title, categoryId, authorId, tagIds, status, pageNum, pageSize, needTotalSize = false, userId, orderBy) => {
         function searchOrderBy(tbName, needTotalSize, orderBy) {
             if (needTotalSize && orderBy?.type === 'totalSize') {
                 return `ORDER BY ${tbName}.total_size ` + (orderBy?.asc ? 'ASC' : 'DESC');
@@ -258,20 +258,10 @@ export default {
             sqlConcat.push(' tv.status = ?');
             params.push(status);
         }
-        if (tagNames) {
-            const tagList = Array.isArray(tagNames) ? tagNames : [tagNames];
-            if (tagList.length > 0) {
-                const placeholders = tagList.map(function () { return '?'; }).join(',');
-                sqlConcat.push(' tv.id IN ('
-                    + 'SELECT vtm.video_id '
-                    + 'FROM video_tag_map vtm '
-                    + 'JOIN tags tt ON vtm.tag_id = tt.id '
-                    + 'WHERE tt.name IN (' + placeholders + ') '
-                    + 'GROUP BY vtm.video_id '
-                    + 'HAVING COUNT(DISTINCT tt.id) = ?'
-                    + ')');
-                tagList.forEach(function (name) { params.push(name); });
-                params.push(tagList.length);
+        if (__isNotEmptyArray(tagIds)) {
+            for (const tagId of tagIds) {
+                sqlConcat.push(' EXISTS (SELECT 1 FROM video_tag_map vtm WHERE vtm.video_id = tv.id AND vtm.tag_id = ?)');
+                params.push(tagId);
             }
         }
         const whereClause = sqlConcat.length > 0 ? ' WHERE ' + sqlConcat.join(' AND ') : '';
@@ -282,7 +272,7 @@ export default {
         }
         let sql = 'SELECT '
             + 'v.id, v.unique_id, v.title, v.author_id, v.category_id, '
-            + 'v.upload_time, v.status, v.create_time, '
+            + 'v.upload_time, v.status, v.create_time, ';
         if (needTotalSize) {
             sql += 'v.total_size, ';
         }
@@ -305,7 +295,8 @@ export default {
             + 'INNER JOIN categories tc ON tc.id = v.category_id '
             + 'LEFT JOIN authors ta ON ta.id = v.author_id AND ta.category_id = v.category_id ';
         if (userId) {
-            sql += `LEFT JOIN favorites tf ON tf.target_id=v.id AND tf.target_type=${FAVORITES_TARGET_TYPE.VIDEO} `;
+            sql += `LEFT JOIN favorites tf ON tf.user_id = ? AND tf.target_type = ${FAVORITES_TARGET_TYPE.VIDEO} AND tf.target_id = v.id `;
+            params.push(userId);
         }
         sql += searchOrderBy('v', needTotalSize, orderBy);
         return __sqliteDB.selectAll(sql, params, null, dbName);
@@ -317,35 +308,19 @@ export default {
      * @param {string} [title] - 标题模糊匹配
      * @param {number} [categoryId] - 分类 ID
      * @param {number} [authorId] - 创作者 ID
-     * @param {string|string[]} [tagNames] - 标签过滤
+     * @param {number[]} [tagIds] - 标签 ID 列表
      * @param {number} [status] - 状态筛选
      * @returns {Promise<number>}
      */
-    countForSearch: async (isInside, title, categoryId, authorId, tagNames, status) => {
-        let sql = 'SELECT COUNT(DISTINCT tv.id) as total FROM videos tv ';
-        if (!categoryId) {
-            sql += 'INNER JOIN categories tc ON tc.id = tv.category_id '
-                + 'AND tc.type = ' + (isInside ? MEDIA_CATEGORY_TYPE.INSIDE : MEDIA_CATEGORY_TYPE.NORMAL) + ' ';
-        }
+    countForSearch: async (isInside, title, categoryId, authorId, tagIds, status) => {
+        let sql = 'SELECT COUNT(*) as total FROM videos tv ';
         const sqlConcat = [];
         const params = [];
-        if (tagNames) {
-            const tagList = Array.isArray(tagNames) ? tagNames : [tagNames];
-            if (tagList.length > 0) {
-                const placeholders = tagList.map(() => '?').join(',');
-                sqlConcat.push(' tv.id IN ('
-                    + 'SELECT vtm.video_id '
-                    + 'FROM video_tag_map vtm '
-                    + 'JOIN tags tt ON vtm.tag_id = tt.id '
-                    + 'WHERE tt.name IN (' + placeholders + ') '
-                    + 'GROUP BY vtm.video_id '
-                    + 'HAVING COUNT(DISTINCT tt.id) = ?'
-                    + ')');
-                tagList.forEach(name => params.push(name));
-                params.push(tagList.length);
-            }
-        }
-        if (categoryId) {
+        if (!categoryId) {
+            sql += 'INNER JOIN categories tc ON tc.id = tv.category_id ';
+            sqlConcat.push(' tc.type = ?');
+            params.push(isInside ? MEDIA_CATEGORY_TYPE.INSIDE : MEDIA_CATEGORY_TYPE.NORMAL);
+        } else {
             sqlConcat.push(' tv.category_id = ?');
             params.push(categoryId);
         }
@@ -360,6 +335,12 @@ export default {
         if (title) {
             sqlConcat.push(' tv.title LIKE ?');
             params.push('%' + title + '%');
+        }
+        if (__isNotEmptyArray(tagIds)) {
+            for (const tagId of tagIds) {
+                sqlConcat.push(' EXISTS (SELECT 1 FROM video_tag_map vtm WHERE vtm.video_id = tv.id AND vtm.tag_id = ?)');
+                params.push(tagId);
+            }
         }
         if (sqlConcat.length > 0) {
             sql += ' WHERE ' + sqlConcat.join(' AND ');
