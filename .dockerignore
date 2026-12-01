@@ -16,4 +16,5 @@ Dockerfile
 .gitattributes
 .gitignore
 scripts/
+todo/
 .vscode/

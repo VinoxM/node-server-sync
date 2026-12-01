@@ -38,14 +38,14 @@ async function importScript(file) {
  * 批量动态导入指定文件夹下的所有 JS 脚本文件，并按顺序执行回调
  * @param {string} folder - 目标文件夹路径（支持 `@` 根路径前缀）
  * @param {boolean} [recursive=false] - 是否递归导入子目录下的脚本
- * @param {(module: any, name: string) => void|Promise<void>} callback - 每个脚本导入完成后的处理回调
+ * @param {(module: any, name: string, filePath: string) => void|Promise<void>} callback - 每个脚本导入完成后的处理回调
  * @returns {Promise<void>} 所有脚本加载完成的 Promise
  */
 export async function importFolderScripts(folder, recursive, callback) {
     return callback && typeof callback === 'function' ?
         getFolderScripts(folder, recursive).reduce((prev, cur) => prev.then(() => importScript(cur.path).then(module => {
             if (module !== null && module !== undefined) {
-                callback(module, cur.name)
+                callback(module, cur.name, cur.path)
             }
         })), Promise.resolve()) :
         Promise.resolve()

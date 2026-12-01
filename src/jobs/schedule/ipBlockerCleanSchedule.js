@@ -1,4 +1,5 @@
 import { ipBlocker } from "#core/instance/ipBlocker.js";
+import { SCHEDULE_GROUP } from "#constants/scheduleConst.js";
 import { defineScheduleJob } from "#utils/defineUtil.js";
 
 /**
@@ -10,5 +11,12 @@ export default defineScheduleJob({
     jobName: "Ip Blocker Clean",
     defaultCron: "0 0/5 * * * *",
     ignoreOutput: true,
+    meta: {
+        title: "IP 拦截缓存清理",
+        description: "清理超出统计窗口的访问记录与已过期解封的 IP 缓存",
+        group: SCHEDULE_GROUP.SYSTEM,
+        tags: ["清理", "安全"],
+        order: 20
+    },
     jobCallback: () => ipBlocker.clean()
 });

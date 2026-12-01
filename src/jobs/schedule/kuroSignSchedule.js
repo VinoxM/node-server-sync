@@ -1,5 +1,6 @@
 import { pushNotification } from "#api/sockets/notification.js";
 import { kuroGameSignAll } from "#modules/kuro/service/kuroService.js";
+import { SCHEDULE_GROUP } from "#constants/scheduleConst.js";
 import { defineScheduleJob } from "#utils/defineUtil.js";
 
 /**
@@ -10,6 +11,14 @@ export default defineScheduleJob({
     scheduleKey: "kuroGameSign",
     jobName: "Kuro Game Sign",
     defaultCron: "5 0 0 * * *",
+    meta: {
+        title: "库洛游戏自动签到",
+        description: "为所有已绑定 Token 的库洛账户执行每日签到并推送通知",
+        group: SCHEDULE_GROUP.INTEGRATION,
+        tags: ["签到", "通知"],
+        order: 20,
+        triggerNotice: "将立即为全部已绑定账号执行签到"
+    },
     jobCallback: () => kuroGameSignAll().then(data => {
         const { handleCount, errorCount } = data;
         __log.info(`[Kuro MC Sign] 签到成功${handleCount - errorCount}个, 失败${errorCount}个`);
@@ -18,6 +27,7 @@ export default defineScheduleJob({
             title: '库洛游戏每日自动签到',
             message: `签到成功 ${handleCount - errorCount} 个, 失败 ${errorCount} 个`,
             extra: {
+                action: 'sign-report',
                 level: errorCount > 0 ? 'warn' : 'success',
                 ...data
             }

@@ -1,15 +1,59 @@
+import path from 'node:path';
 import nodeSchedule from 'node-schedule';
 import { importFolderScripts } from '#utils/importUtil.js';
 import { Tracer } from '#core/infra/tracer.js';
 import { ContextSubscribe } from '#core/context/subscribe.js';
+import { SCHEDULE_GROUP } from '#constants/scheduleConst.js';
 
 /**
  * @typedef {import('#types/scheduleTypes.d.ts').ScheduleJobConfig} ScheduleJobConfig
+ * @typedef {import('#types/scheduleTypes.d.ts').ScheduleJobMeta} ScheduleJobMeta
+ * @typedef {import('#types/scheduleTypes.d.ts').ScheduleJobSnapshotMeta} ScheduleJobSnapshotMeta
  * @typedef {import('#types/scheduleTypes.d.ts').ScheduleRetryConfig} ScheduleRetryConfig
  * @typedef {import('#types/scheduleTypes.d.ts').ScheduleJobStatus} ScheduleJobStatus
  * @typedef {import('#types/scheduleTypes.d.ts').ScheduleJobSnapshot} ScheduleJobSnapshot
  * @typedef {import('#types/scheduleTypes.d.ts').GracefulShutdownResult} GracefulShutdownResult
  */
+
+const SCHEDULE_ROOT_DIR = '@/src/jobs/schedule';
+
+/**
+ * 根据任务脚本路径推断默认业务分组（仅当未显式声明 meta.group 时生效）
+ * 例如：`.../src/jobs/schedule/anime/xxx.js` -> `'anime'`；根目录脚本 -> `'general'`
+ * @param {string} [scriptPath] - 脚本文件绝对路径
+ * @returns {string}
+ */
+function inferGroupFromScriptPath(scriptPath) {
+    if (__isBlank(scriptPath)) {
+        return SCHEDULE_GROUP.GENERAL;
+    }
+    const baseDir = __join(SCHEDULE_ROOT_DIR);
+    const relPath = path.relative(baseDir, scriptPath);
+    if (!relPath || relPath.startsWith('..') || path.isAbsolute(relPath)) {
+        return SCHEDULE_GROUP.GENERAL;
+    }
+    const segments = relPath.split(path.sep).filter(Boolean);
+    return segments.length > 1 ? segments[0].toLowerCase() : SCHEDULE_GROUP.GENERAL;
+}
+
+/**
+ * 归一化任务展示元数据（纯展示/分类属性，不影响任何调度逻辑）
+ * @param {ScheduleJobMeta} [rawMeta] - 原始元数据定义
+ * @param {string} [fallbackGroup] - 兜底分组标识
+ * @returns {ScheduleJobSnapshotMeta}
+ */
+function normalizeJobMeta(rawMeta, fallbackGroup = SCHEDULE_GROUP.GENERAL) {
+    const meta = rawMeta && typeof rawMeta === 'object' ? rawMeta : {};
+    const title = __isNotBlank(meta.title) ? String(meta.title).trim() : '';
+    const description = __isNotBlank(meta.description) ? String(meta.description).trim() : '';
+    const group = __isNotBlank(meta.group) ? String(meta.group).trim() : (fallbackGroup || SCHEDULE_GROUP.GENERAL);
+    const tags = Array.isArray(meta.tags)
+        ? Array.from(new Set(meta.tags.map(t => (t === undefined || t === null ? '' : String(t).trim())).filter(Boolean)))
+        : [];
+    const order = typeof meta.order === 'number' && Number.isFinite(meta.order) ? meta.order : 100;
+    const triggerNotice = __isNotBlank(meta.triggerNotice) ? String(meta.triggerNotice).trim() : '';
+    return { title, description, group, tags, order, triggerNotice };
+}
 
 /**
  * 定时任务生命周期状态枚举
@@ -58,6 +102,9 @@ class ScheduleJob {
     /** @type {boolean} 任务是否启用 */
     #enabled = true;
 
+    /** @type {ScheduleJobSnapshotMeta} 归一化后的展示与分类元数据（仅用于快照透传） */
+    #meta;
+
     /** @type {nodeSchedule.Job|null} node-schedule 调度任务底层实例 */
     #nodeJob = null;
 
@@ -91,9 +138,10 @@ class ScheduleJob {
     /**
      * @param {ScheduleJobConfig} jobConfig - 任务静态配置定义
      * @param {Record<string, any>} [envConfig={}] - 全局环境配置文件中的对应 schedule.<key> 配置
+     * @param {string} [fallbackGroup] - 按脚本目录推断的兜底分组
      */
-    constructor(jobConfig, envConfig = {}) {
-        const { scheduleKey, jobName, defaultCron, jobCallback, ignoreOutput, retry, immediate, abortable } = jobConfig;
+    constructor(jobConfig, envConfig = {}, fallbackGroup = SCHEDULE_GROUP.GENERAL) {
+        const { scheduleKey, jobName, defaultCron, jobCallback, ignoreOutput, retry, immediate, abortable, meta } = jobConfig;
         this.#rawConfig = jobConfig;
         this.#scheduleKey = scheduleKey;
         this.#jobName = jobName;
@@ -104,6 +152,7 @@ class ScheduleJob {
         this.#retry = retry;
         this.#immediate = immediate || Boolean(envConfig?.immediate);
         this.#enabled = envConfig?.enable ?? true;
+        this.#meta = normalizeJobMeta(meta, fallbackGroup);
     }
 
     /** @returns {string} */
@@ -452,7 +501,8 @@ class ScheduleJob {
             isRunning: this.#isRunning,
             isAborted: this.isAborted,
             nextInvocation: this.#nodeJob?.nextInvocation()?.toISOString() || null,
-            stats: { ...this.#stats }
+            stats: { ...this.#stats },
+            meta: { ...this.#meta, tags: [...this.#meta.tags] }
         };
     }
 }
@@ -470,6 +520,9 @@ export class Schedule extends ContextSubscribe {
 
     /** @type {Map<string, ScheduleJobConfig>} 原始静态任务配置字典 */
     #rawConfigs = new Map();
+
+    /** @type {Map<string, string>} 各任务按脚本目录推断的兜底分组字典 */
+    #fallbackGroups = new Map();
 
     /** @type {boolean} 是否正在执行优雅关停流程 */
     #isShuttingDown = false;
@@ -531,13 +584,16 @@ export class Schedule extends ContextSubscribe {
     /**
      * 注册单个定时任务
      * @param {ScheduleJobConfig} scheduleConfig - 任务静态配置
+     * @param {string} [scriptPath] - 任务脚本绝对路径（用于未声明 meta.group 时的兜底推断）
      */
-    addJob(scheduleConfig) {
+    addJob(scheduleConfig, scriptPath) {
         if (!scheduleConfig || __isAnyBlank(scheduleConfig.scheduleKey, scheduleConfig.jobName)) {
             return;
         }
 
+        const fallbackGroup = inferGroupFromScriptPath(scriptPath);
         this.#rawConfigs.set(scheduleConfig.scheduleKey, scheduleConfig);
+        this.#fallbackGroups.set(scheduleConfig.scheduleKey, fallbackGroup);
 
         const envConfigs = this.#getScheduleConfig();
         const envConfig = envConfigs[scheduleConfig.scheduleKey];
@@ -549,7 +605,7 @@ export class Schedule extends ContextSubscribe {
             this.#jobs.delete(scheduleConfig.scheduleKey);
         }
 
-        const job = new ScheduleJob(scheduleConfig, envConfig);
+        const job = new ScheduleJob(scheduleConfig, envConfig, fallbackGroup);
         this.#jobs.set(job.key, job);
 
         if (job.isEnabled && !this.#isShuttingDown) {
@@ -566,8 +622,9 @@ export class Schedule extends ContextSubscribe {
         this.doSubscribe();
         this.cancelAllJob(true);
         this.#rawConfigs.clear();
-        return importFolderScripts("@/src/jobs/schedule", true, module => {
-            this.addJob(module.default);
+        this.#fallbackGroups.clear();
+        return importFolderScripts(SCHEDULE_ROOT_DIR, true, (module, _name, filePath) => {
+            this.addJob(module.default, filePath);
         });
     }
 
@@ -586,7 +643,8 @@ export class Schedule extends ContextSubscribe {
             if (job) {
                 job.updateConfig(envConfig);
             } else {
-                job = new ScheduleJob(rawConfig, envConfig);
+                const fallbackGroup = this.#fallbackGroups.get(key) || SCHEDULE_GROUP.GENERAL;
+                job = new ScheduleJob(rawConfig, envConfig, fallbackGroup);
                 this.#jobs.set(key, job);
                 if (job.isEnabled && !this.#isShuttingDown) {
                     job.start();
@@ -771,6 +829,7 @@ export class Schedule extends ContextSubscribe {
         super.destroy();
         this.cancelAllJob(true);
         this.#rawConfigs.clear();
+        this.#fallbackGroups.clear();
     }
 }
 

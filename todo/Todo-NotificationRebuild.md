@@ -11,22 +11,22 @@
 
 | 业务领域 | 统一 `event` 名称 | 子动作 `extra.action` | 所在服务与文件位置 | 关键业务载荷 (`extra`) |
 | :--- | :--- | :--- | :--- | :--- |
-| **B站直播流状态** | `bilive-stream` | `started` / `ended` | [`src/modules/media/service/bilive/biliveStreamService.js`](./src/modules/media/service/bilive/biliveStreamService.js#L169) | `{ action, hostName, roomId, title, timestamp, isStarted }` |
-| **媒体视频采集** | `media-crawl` | `created` / `skipped` | [`src/modules/media/service/crawl/hanime1/index.js`](./src/modules/media/service/crawl/hanime1/index.js#L77) | `{ source: 'hanime1', action: 'created', count, videos }` |
-| **番剧 RSS 下载任务** | `anime-rss-task` | `added` / `completed` / `resolve-failed` | [`src/modules/anime/service/rss/rssTaskService.js`](./src/modules/anime/service/rss/rssTaskService.js#L108) | `{ action, uuid, resultId, title, level }` |
-| **番剧 RSS 订阅扫描** | `anime-rss-subscribe`| `updated` | [`src/modules/anime/service/rss/rssScheduleService.js`](./src/modules/anime/service/rss/rssScheduleService.js#L177) | `{ action: 'updated', effectRows, handledCount, updated }` |
-| **Bangumi 封面同步** | `bangumi-image` | `sync-complete` | [`src/modules/anime/service/bangumi/bangumiImagesService.js`](./src/modules/anime/service/bangumi/bangumiImagesService.js#L120) | `{ action: 'sync-complete', complete, failed, total }` |
-| **Clash 订阅流量** | `clash-subscribe` | `traffic-report` | [`src/modules/clash/service/clashSubscribeService.js`](./src/modules/clash/service/clashSubscribeService.js#L138) | `{ action: 'traffic-report', source, upload, download, total, expire }` |
-| **库洛游戏签到** | `kuro-game-sign` | `sign-report` | [`src/jobs/schedule/kuroSignSchedule.js`](./src/jobs/schedule/kuroSignSchedule.js#L16) | `{ action: 'sign-report', level, handleCount, errorCount, ...data }` |
-| **系统配置与基建** | `system-config` | `reloaded` | [`src/core/context/k8sContext.js`](./src/core/context/k8sContext.js#L85) | `{ action: 'reloaded', component: 'k3s-watcher' }` |
-| **MinIO 存储故障告警** | `media-minio` | `retry-exceeded` / `failed` | [`src/modules/media/service/minio/mediaMinioStateService.js`](./src/modules/media/service/minio/mediaMinioStateService.js#L225) | `{ action: 'retry-exceeded', minioId, attempt, maxAttempts, level: 'warn' }` |
+| **B站直播流状态** | `bilive-stream` | `started` / `ended` | [`src/modules/media/service/bilive/biliveStreamService.js`](../src/modules/media/service/bilive/biliveStreamService.js#L169) | `{ action, hostName, roomId, title, timestamp, isStarted }` |
+| **媒体视频采集** | `media-crawl` | `created` / `skipped` | [`src/modules/media/service/crawl/hanime1/index.js`](../src/modules/media/service/crawl/hanime1/index.js#L77) | `{ source: 'hanime1', action: 'created', count, videos }` |
+| **番剧 RSS 下载任务** | `anime-rss-task` | `added` / `completed` / `resolve-failed` | [`src/modules/anime/service/rss/rssTaskService.js`](../src/modules/anime/service/rss/rssTaskService.js#L108) | `{ action, uuid, resultId, title, level }` |
+| **番剧 RSS 订阅扫描** | `anime-rss-subscribe`| `updated` | [`src/modules/anime/service/rss/rssScheduleService.js`](../src/modules/anime/service/rss/rssScheduleService.js#L177) | `{ action: 'updated', effectRows, handledCount, updated }` |
+| **Bangumi 封面同步** | `bangumi-image` | `sync-complete` | [`src/modules/anime/service/bangumi/bangumiImagesService.js`](../src/modules/anime/service/bangumi/bangumiImagesService.js#L120) | `{ action: 'sync-complete', complete, failed, total }` |
+| **Clash 订阅流量** | `clash-subscribe` | `traffic-report` | [`src/modules/clash/service/clashSubscribeService.js`](../src/modules/clash/service/clashSubscribeService.js#L138) | `{ action: 'traffic-report', source, upload, download, total, expire }` |
+| **库洛游戏签到** | `kuro-game-sign` | `sign-report` | [`src/jobs/schedule/kuroSignSchedule.js`](../src/jobs/schedule/kuroSignSchedule.js#L16) | `{ action: 'sign-report', level, handleCount, errorCount, ...data }` |
+| **系统配置与基建** | `system-config` | `reloaded` | [`src/core/context/k8sContext.js`](../src/core/context/k8sContext.js#L85) | `{ action: 'reloaded', component: 'k3s-watcher' }` |
+| **MinIO 存储故障告警** | `media-minio` | `retry-exceeded` / `failed` | [`src/modules/media/service/minio/mediaMinioStateService.js`](../src/modules/media/service/minio/mediaMinioStateService.js#L225) | `{ action: 'retry-exceeded', minioId, attempt, maxAttempts, level: 'warn' }` |
 
 ---
 
 ## 🛠️ 二、待改造模块详细方案与代码对比
 
 ### 1. B 站主播开播/下播提醒 (`bilive-stream`)
-- **文件**：[`src/modules/media/service/bilive/biliveStreamService.js:169`](./src/modules/media/service/bilive/biliveStreamService.js#L169)
+- **文件**：[`src/modules/media/service/bilive/biliveStreamService.js:169`](../src/modules/media/service/bilive/biliveStreamService.js#L169)
 - **改造前**：
   ```javascript
   f && pushNotification(`[Bilive Stream ${isStarted ? 'Started' : 'Ended'}] [${dateFormat(tryResolveTime(timestamp))}] ${hostName}: ${title}`);
@@ -51,7 +51,7 @@
 ---
 
 ### 2. 爬虫新视频采集归档 (`media-crawl`)
-- **文件**：[`src/modules/media/service/crawl/hanime1/index.js:77`](./src/modules/media/service/crawl/hanime1/index.js#L77)
+- **文件**：[`src/modules/media/service/crawl/hanime1/index.js:77`](../src/modules/media/service/crawl/hanime1/index.js#L77)
 - **改造前**：
   ```javascript
   await pushNotification(JSON.stringify({ event: 'Crawl', data: created }));
@@ -75,7 +75,7 @@
 
 ### 3. 番剧 RSS 下载任务流转 (`anime-rss-task`)
 统一收敛下载任务添加、下载完成与异常流转，三态统一在一个组件内展示。
-- **文件**：[`src/modules/anime/service/rss/rssTaskService.js`](./src/modules/anime/service/rss/rssTaskService.js)
+- **文件**：[`src/modules/anime/service/rss/rssTaskService.js`](../src/modules/anime/service/rss/rssTaskService.js)
 - **改造点 A（任务添加 - 第 108 行）**：
   - *改造前*：`pushNotification(`[Task Added] ${rssResult?.title}`);`
   - *改造后*：
@@ -127,7 +127,7 @@
 ---
 
 ### 4. 番剧 RSS 定时订阅更新检查 (`anime-rss-subscribe`)
-- **文件**：[`src/modules/anime/service/rss/rssScheduleService.js:176-178`](./src/modules/anime/service/rss/rssScheduleService.js#L176-L178)
+- **文件**：[`src/modules/anime/service/rss/rssScheduleService.js:176-178`](../src/modules/anime/service/rss/rssScheduleService.js#L176-L178)
 - **改造前**：
   ```javascript
   function pushToNotification(data) {
@@ -153,7 +153,7 @@
 ---
 
 ### 5. Bangumi 番剧封面图同步 (`bangumi-image`)
-- **文件**：[`src/modules/anime/service/bangumi/bangumiImagesService.js:120-125`](./src/modules/anime/service/bangumi/bangumiImagesService.js#L120-L125)
+- **文件**：[`src/modules/anime/service/bangumi/bangumiImagesService.js:120-125`](../src/modules/anime/service/bangumi/bangumiImagesService.js#L120-L125)
 - **改造前**：
   ```javascript
   pushNotification(JSON.stringify({
@@ -181,7 +181,7 @@
 ---
 
 ### 6. Clash 订阅流量与到期报告 (`clash-subscribe`)
-- **文件**：[`src/modules/clash/service/clashSubscribeService.js:130-139`](./src/modules/clash/service/clashSubscribeService.js#L130-L139)
+- **文件**：[`src/modules/clash/service/clashSubscribeService.js:130-139`](../src/modules/clash/service/clashSubscribeService.js#L130-L139)
 - **改造前**：
   ```javascript
   let info = subInfo.split('; ');
@@ -215,7 +215,7 @@
 ---
 
 ### 7. K3s 系统配置变更监听 (`system-config`)
-- **文件**：[`src/core/context/k8sContext.js:85`](./src/core/context/k8sContext.js#L85)
+- **文件**：[`src/core/context/k8sContext.js:85`](../src/core/context/k8sContext.js#L85)
 - **改造前**：
   ```javascript
   pushNotification(`[K3S Configuration Watcher] Configuration changed.`);
@@ -236,7 +236,7 @@
 ---
 
 ### 8. MinIO 存储超限与故障状态 (`media-minio`)
-- **文件**：[`src/modules/media/service/minio/mediaMinioStateService.js:223-235`](./src/modules/media/service/minio/mediaMinioStateService.js#L223-L235)
+- **文件**：[`src/modules/media/service/minio/mediaMinioStateService.js:223-235`](../src/modules/media/service/minio/mediaMinioStateService.js#L223-L235)
 - **改造前**：
   ```javascript
   const message = `Minio[${minioId}] auto retry reached max attempts(${MINIO_RETRY_POLICY.maxAttempts}), please handle it manually.`;
@@ -266,23 +266,29 @@
 ## 🚫 三、建议保持原样的日志类清单 (As-Is List)
 
 以下位置属于**通用日志辅助函数或底层异常兜底**，本身只接收单一字符串消息，无需过度设计。已由 `pushNotification(string)` 原生兼容自动填充 `event: 'message'`：
-1. [`rssEpisodeService.js#363`](./src/modules/anime/service/rss/rssEpisodeService.js#363) (`logAndPushNotification`)
-2. [`rssSubtitleService.js#417`](./src/modules/anime/service/rss/rssSubtitleService.js#417) (`logAndPushNotification`)
-3. [`mediaMinioIoService.js#144`](./src/modules/media/service/minio/mediaMinioIoService.js#144) (`logAndPushNotification`)
-4. [`biliveFileService.js#266`](./src/modules/media/service/bilive/biliveFileService.js#266) (`printAndPushNotificationWarnMessage`)
-5. [`biliveSessionService.js#85`](./src/modules/media/service/bilive/biliveSessionService.js#85) (`printAndPushNotificationWarnMessage`)
-6. [`biliveStreamService.js#375`](./src/modules/media/service/bilive/biliveStreamService.js#375) (`printAndPushNotificationWarnMessage`)
-7. [`mediaMinioService.js#205`](./src/modules/media/service/mediaMinioService.js#205) (`notifyUpdateMediaMinioStatusFailed`)
-8. [`mediaTaskService.js#89`](./src/modules/media/service/mediaTaskService.js#89) (`notifyUpdateTaskStatusFailed`)
+1. [`rssEpisodeService.js#363`](../src/modules/anime/service/rss/rssEpisodeService.js#363) (`logAndPushNotification`)
+2. [`rssSubtitleService.js#417`](../src/modules/anime/service/rss/rssSubtitleService.js#417) (`logAndPushNotification`)
+3. [`mediaMinioIoService.js#144`](../src/modules/media/service/minio/mediaMinioIoService.js#144) (`logAndPushNotification`)
+4. [`biliveFileService.js#266`](../src/modules/media/service/bilive/biliveFileService.js#266) (`printAndPushNotificationWarnMessage`)
+5. [`biliveSessionService.js#85`](../src/modules/media/service/bilive/biliveSessionService.js#85) (`printAndPushNotificationWarnMessage`)
+6. [`biliveStreamService.js#375`](../src/modules/media/service/bilive/biliveStreamService.js#375) (`printAndPushNotificationWarnMessage`)
+7. [`mediaMinioService.js#205`](../src/modules/media/service/mediaMinioService.js#205) (`notifyUpdateMediaMinioStatusFailed`)
+8. [`mediaTaskService.js#89`](../src/modules/media/service/mediaTaskService.js#89) (`notifyUpdateTaskStatusFailed`)
 
 ---
 
-## 📋 四、待确认执行项
+## 📋 四、执行核查清单 (Verification Checklist)
 
-- [ ] 1. 确认 `bilive-stream` 统一事件及 `extra.action = 'started' | 'ended'` 设计
-- [ ] 2. 确认 `media-crawl` 爬虫视频抓取事件结构
-- [ ] 3. 确认 `anime-rss-task` 整合种子添加/解析失败/下载完成三态事件设计
-- [ ] 4. 确认 `anime-rss-subscribe` 订阅更新事件结构
-- [ ] 5. 确认 `bangumi-image` 封面同步事件结构
-- [ ] 6. 确认 `clash-subscribe` 流量报告事件结构
-- [ ] 7. 确认 `system-config` 与 `media-minio` 运维告警事件结构
+> 核查时间：2026-12-01（以下 7 项主体改造均已在代码中落地）
+
+- [x] 1. `bilive-stream` 统一事件及 `extra.action = 'started' | 'ended'`（`biliveStreamService.js:170`）
+- [x] 2. `media-crawl` 爬虫视频抓取事件结构（`hanime1/index.js:90`）
+- [x] 3. `anime-rss-task` 整合种子添加 / 解析失败 / 下载完成三态事件（`rssTaskService.js:108, 143, 427`）
+- [x] 4. `anime-rss-subscribe` 订阅更新事件结构（`rssScheduleService.js:178`）
+- [x] 5. `bangumi-image` 封面同步事件结构（`bangumiImagesService.js:120`）
+- [x] 6. `clash-subscribe` 流量报告事件结构（`clashSubscribeService.js:138`）
+- [x] 7. `system-config` 与 `media-minio` 运维告警事件结构（`k8sContext.js:85`、`mediaMinioStateService.js:225, 244`，其中 `media-minio` 额外覆盖了 `timeout-exceeded` 场景）
+
+### 遗留微项核销
+- [x] `kuroSignSchedule.js:25`：已为 `kuro-game-sign` 的 `extra` 补齐 `action: 'sign-report'` 字段。
+- 备注：`mediaMinioStateService.js:452`（无法解析视频 URI 时的告警）仍为纯字符串 `pushNotification(message)`，与第三节底层日志类兜底保持一致。

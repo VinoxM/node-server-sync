@@ -5,6 +5,41 @@ export interface ScheduleRetryConfig {
   interval?: number;
 }
 
+/** 定时任务内置业务分组枚举（支持扩展自定义字符串） */
+export type ScheduleJobGroup = 'anime' | 'media' | 'system' | 'integration' | 'general' | (string & {});
+
+/** 定时任务纯展示与交互元数据（不影响任何调度执行逻辑） */
+export interface ScheduleJobMeta {
+  /** 易读展示标题（推荐中文），缺省时前端回退展示 jobName */
+  title?: string;
+  /** 一句话职责说明（展示在界面并参与搜索） */
+  description?: string;
+  /** 所属业务域分组，缺省时按脚本所在子目录自动推断（根目录归为 'general'） */
+  group?: ScheduleJobGroup;
+  /** 行为特征标签，如 ['同步', '清理'] */
+  tags?: string[];
+  /** 组内排序权重，数值越小越靠前，默认 100 */
+  order?: number;
+  /** 手动触发风险/耗时提示（非空时前端触发确认弹窗高亮展示） */
+  triggerNotice?: string;
+}
+
+/** 快照输出中归一化后的只读任务元数据 */
+export interface ScheduleJobSnapshotMeta {
+  /** 易读展示标题（未配置时为空字符串） */
+  title: string;
+  /** 一句话职责说明（未配置时为空字符串） */
+  description: string;
+  /** 所属业务域分组（保证非空，默认按目录推断或 'general'） */
+  group: ScheduleJobGroup;
+  /** 去重后的行为特征标签列表 */
+  tags: string[];
+  /** 组内排序权重，默认 100 */
+  order: number;
+  /** 手动触发风险/耗时提示（未配置时为空字符串） */
+  triggerNotice: string;
+}
+
 export interface ScheduleJobConfig {
   /** 定时任务唯一标识 Key，与配置文件中的 schedule.<key> 对应 */
   scheduleKey: string;
@@ -22,6 +57,8 @@ export interface ScheduleJobConfig {
   retry?: ScheduleRetryConfig;
   /** 是否在调度器初始化注册时立即执行一次 */
   immediate?: boolean;
+  /** 纯展示与交互元数据（仅在快照中透传给管理后台，不影响调度执行逻辑） */
+  meta?: ScheduleJobMeta;
 }
 
 export interface GracefulShutdownResult {
@@ -78,6 +115,8 @@ export interface ScheduleJobSnapshot {
   nextInvocation: string | null;
   /** 运行统计指标 */
   stats: ScheduleJobStats;
+  /** 归一化后的展示与分类元数据 */
+  meta: ScheduleJobSnapshotMeta;
 }
 
 /** 任务快照查询过滤选项 */
