@@ -181,22 +181,71 @@ function handlePlayHistorySubject(obj, currentTime, duration, episode) {
  */
 export async function getUserPlayHistory(userInfo, pageNum, pageSize) {
     const result = await getAnimeProgressList(userInfo, pageNum, pageSize);
-    const { list, ...rest } = result;
+    const { list, total, ...rest } = result;
     const record = [];
-    const subjectIds = list.map(o => __isNotBlank(o.videoId) ? o.videoId.split(':')[0] : undefined).filter(__isNotBlank);
-    if (subjectIds.length > 0) {
-        const { data, rows } = await subjectsRep.selectVisibleBySubjectIds(subjectIds);
+    let filteredCount = 0;
+
+    const parsedItems = [];
+    const subjectIdSet = new Set();
+    for (const item of list) {
+        const [subjectIdStr, episode] = __isNotBlank(item.videoId) ? item.videoId.split(':') : [];
+        const subjectId = Number(subjectIdStr);
+        if (__isAnyBlank(subjectIdStr, episode) || Number.isNaN(subjectId)) {
+            filteredCount++;
+            continue;
+        }
+        parsedItems.push({ ...item, subjectId, episode });
+        subjectIdSet.add(subjectId);
+    }
+
+    if (subjectIdSet.size > 0) {
+        const { data, rows } = await subjectsRep.selectVisibleBySubjectIds(Array.from(subjectIdSet));
+        const subjectMap = new Map();
         if (rows > 0) {
-            for (const { currentTime, duration, videoId } of list) {
-                const [subjectId, episode] = __isNotBlank(videoId) ? videoId.split(':') : [];
-                if (__isAnyBlank(subjectId, episode)) continue;
-                const subject = data.find(o => o.id === Number(subjectId));
-                subject && record.push(handlePlayHistorySubject(subject, currentTime, duration, episode));
+            for (const subject of data) {
+                subjectMap.set(subject.id, subject);
             }
         }
+
+        const episodePairs = [];
+        const pairKeySet = new Set();
+        const matchedItems = [];
+        for (const item of parsedItems) {
+            const subject = subjectMap.get(item.subjectId);
+            if (!subject) {
+                filteredCount++;
+                continue;
+            }
+            matchedItems.push({ item, subject });
+            const pairKey = `${subject.subsId}:${item.episode}`;
+            if (!pairKeySet.has(pairKey)) {
+                pairKeySet.add(pairKey);
+                episodePairs.push({ rssSubsId: subject.subsId, episode: item.episode });
+            }
+        }
+
+        const playableSet = new Set();
+        if (episodePairs.length > 0) {
+            const { data: playableEpisodes, rows: playableRows } = await rssEpisodeRep.selectPlayableEpisodesByPairs(episodePairs);
+            if (playableRows > 0) {
+                for (const ep of playableEpisodes) {
+                    playableSet.add(`${ep.rssSubsId}:${ep.episode}`);
+                }
+            }
+        }
+
+        for (const { item, subject } of matchedItems) {
+            if (!playableSet.has(`${subject.subsId}:${item.episode}`)) {
+                filteredCount++;
+                continue;
+            }
+            record.push(handlePlayHistorySubject(subject, item.currentTime, item.duration, item.episode));
+        }
     }
+
     return {
         ...rest,
+        total: Math.max(record.length, (total ?? 0) - filteredCount),
         record
     };
 }

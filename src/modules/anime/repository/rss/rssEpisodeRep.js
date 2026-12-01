@@ -102,6 +102,27 @@ export default {
         return __sqliteDB.selectAll(sql, [rssSubsId, EPISODE_STATUS.COMPLETE], null, dbName);
     },
 
+    /**
+     * 批量查询指定 (rss_subs_id, episode) 组合中已就绪可播放的剧集列表
+     * @param {Array<{ rssSubsId: number, episode: string }>} pairs - 订阅 ID 与集数组合列表
+     * @returns {Promise<QueryResult<{ rssSubsId: number, episode: string }>>}
+     */
+    selectPlayableEpisodesByPairs: async (pairs) => {
+        if (__isEmptyArray(pairs)) {
+            return { rows: 0, data: [] };
+        }
+        const placeholders = pairs.map(() => '(?, ?)').join(',');
+        const params = [EPISODE_STATUS.COMPLETE];
+        for (const { rssSubsId, episode } of pairs) {
+            params.push(rssSubsId, String(episode));
+        }
+        const sql = `SELECT rss_subs_id, episode `
+            + `FROM rss_episode `
+            + `WHERE status=? AND minio_link IS NOT NULL AND minio_link != '' `
+            + `AND (rss_subs_id, episode) IN (VALUES ${placeholders})`;
+        return __sqliteDB.selectAll(sql, params, null, dbName);
+    },
+
     /* ================= 失败/异常剧集 ================= */
 
     /**

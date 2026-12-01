@@ -6,7 +6,7 @@ import videoTagMapRep from '#modules/media/repository/videoTagMapRep.js';
 import {
     checkBodyKeyMatch,
     checkBodyKeyNotBlank, checkBodyKeyNotEmptyArray,
-    checkBodyKeysNotBlank, checkQueryKeyNotBlank
+    checkBodyKeysNotBlank, checkBodyKeysNotNull, checkQueryKeyNotBlank
 } from '#utils/preCheckUtil.js';
 import { checkVideoFilterRules } from '#modules/media/service/mediaFilterService.js';
 import { checkCategoryExistsByInside, searchVideos } from '#modules/media/service/mediaVideoService.js';
@@ -18,6 +18,13 @@ import { decodeAuthorization } from '#modules/authorization/authorizationService
 import { addUserFavorites, checkFavorites, getUserFavorites, removeUserFavorites } from '#modules/media/service/mediaFavoritesService.js';
 import { FAVORITES_TARGET_TYPE } from '#modules/media/constants/favoritesConst.js';
 import { getPlaylistByVideoId } from '#modules/media/service/mediaPlaylistService.js';
+import {
+    clearMediaVideoProgress,
+    deleteMediaVideoProgress,
+    getMediaVideoProgress,
+    getUserMediaPlayHistory,
+    saveMediaVideoProgress
+} from '#modules/media/service/mediaProgressService.js';
 import { needAuthSingleClient } from '#constants/authorizationConst.js';
 import { displaySupporter, isInsideRequest } from '#modules/media/supporter/mediaCheckSupporter.js';
 
@@ -262,5 +269,96 @@ export default defineRoutes({
         allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkQueryKeyNotBlank(req, 'videoId'),
         callback: (/** @type {ApiRequest} */ req) => getPlaylistByVideoId(req.query.videoId)
+    },
+
+    // ================= 播放历史与进度相关 =================
+
+    /**
+     * 分页获取当前用户在当前主题下的媒体播放历史
+     * 请求体参数：{ pageNum?: number, pageSize?: number }
+     */
+    "/getUserPlayHistory": {
+        method: POST,
+        ignoreSecret: true,
+        allowCIDR,
+        needAuth,
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = await decodeAuthorization(req);
+            userInfo || __throwMessage('Permission denied.', -401, 401);
+            return getUserMediaPlayHistory(userInfo, isInsideRequest(req), req.body?.pageNum, req.body?.pageSize);
+        }
+    },
+
+    /**
+     * 保存当前用户在指定视频与分 P 下的播放进度
+     * 请求体参数：{ videoId: number, sourceId: number, currentTime: number, duration?: number }
+     */
+    "/saveProgress": {
+        method: POST,
+        ignoreSecret: true,
+        allowCIDR,
+        needAuth,
+        ignoreAccessPrint: true,
+        ignoreReturnPrint: true,
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
+            && checkBodyKeysNotBlank(req, ['videoId', 'sourceId'])
+            && checkBodyKeysNotNull(req, ['currentTime']),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = await decodeAuthorization(req);
+            userInfo || __throwMessage('Permission denied.', -401, 401);
+            const { videoId, sourceId, currentTime, duration } = req.body;
+            return saveMediaVideoProgress(userInfo, isInsideRequest(req), { videoId, sourceId, currentTime, duration });
+        }
+    },
+
+    /**
+     * 获取当前用户在指定视频下的云端播放进度
+     * 请求体参数：{ videoId: number }
+     */
+    "/getProgress": {
+        method: POST,
+        ignoreSecret: true,
+        allowCIDR,
+        needAuth,
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req) && checkBodyKeyNotBlank(req, 'videoId'),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = await decodeAuthorization(req);
+            userInfo || __throwMessage('Permission denied.', -401, 401);
+            return getMediaVideoProgress(userInfo, isInsideRequest(req), req.body.videoId);
+        }
+    },
+
+    /**
+     * 删除当前用户在当前主题下的单个或多个视频播放历史
+     * 请求体参数：{ videoId: number | number[] }
+     */
+    "/delProgress": {
+        method: POST,
+        ignoreSecret: true,
+        allowCIDR,
+        needAuth,
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req) && checkBodyKeysNotNull(req, ['videoId']),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = await decodeAuthorization(req);
+            userInfo || __throwMessage('Permission denied.', -401, 401);
+            return deleteMediaVideoProgress(userInfo, isInsideRequest(req), req.body.videoId);
+        }
+    },
+
+    /**
+     * 清空当前用户在当前主题下的全部播放历史
+     */
+    "/clearProgress": {
+        method: POST,
+        ignoreSecret: true,
+        allowCIDR,
+        needAuth,
+        preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = await decodeAuthorization(req);
+            userInfo || __throwMessage('Permission denied.', -401, 401);
+            return clearMediaVideoProgress(userInfo, isInsideRequest(req));
+        }
     }
 });

@@ -376,6 +376,29 @@ export default {
     },
 
     /**
+     * 按视频 ID 数组批量查询播放历史展示所需的视频基础信息、封面及可用源数量
+     * @param {number[]} videoIds - 视频 ID 数组
+     * @param {boolean} isInside - 是否内部私密分类
+     * @returns {Promise<QueryResult<{ id: number, title: string, categoryId: number, category: string, authorId: number, author: string, cover: string, uploadTime: string, status: number, sourceCount: number }>>}
+     */
+    selectForPlayHistory: (videoIds, isInside) => {
+        if (__isEmptyArray(videoIds)) {
+            return Promise.resolve({ rows: 0, data: [] });
+        }
+        const placeholders = videoIds.map(() => '?').join(',');
+        const sql = `SELECT v.id, v.title, v.category_id, tc.name AS category, v.author_id, ta.name AS author, `
+            + `v.upload_time, v.status, `
+            + `(SELECT link FROM video_minio WHERE video_id = v.id AND type = ${MEDIA_VIDEO_MINIO_TYPE.COVER} LIMIT 1) AS cover, `
+            + `(SELECT COUNT(*) FROM video_minio WHERE video_id = v.id AND type = ${MEDIA_VIDEO_MINIO_TYPE.SOURCE} AND status = ${MEDIA_MINIO_STATUS.COMPLETE}) AS source_count `
+            + `FROM videos v `
+            + `INNER JOIN categories tc ON tc.id = v.category_id AND tc.type = ? `
+            + `LEFT JOIN authors ta ON ta.id = v.author_id AND ta.category_id = v.category_id `
+            + `WHERE v.id IN (${placeholders}) AND v.status != ${MEDIA_VIDEO_STATUS.REMOVED}`;
+        const params = [isInside ? MEDIA_CATEGORY_TYPE.INSIDE : MEDIA_CATEGORY_TYPE.NORMAL, ...videoIds];
+        return __sqliteDB.selectAll(sql, params, null, dbName);
+    },
+
+    /**
      * 根据创作者 ID 查询其名下的全部视频 ID 列表
      * @param {number} authorId - 创作者 ID
      * @returns {Promise<QueryResult<{ id: number }>>}
