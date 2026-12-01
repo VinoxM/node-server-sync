@@ -327,6 +327,19 @@ export async function cleanEmptyAuthor(categoryId) {
 }
 
 /**
+ * 清理脏视频标签映射及全库无任何视频引用的孤儿标签
+ * @returns {Promise<{ dirtyMappings: number, unusedTags: number }>}
+ */
+export async function cleanUnusedTags() {
+    const deletedVideoIds = await videoTagMapRep.deleteDirtyVideoTagMapping();
+    const { rows } = await tagsRep.deleteUnusedTags();
+    const dirtyMappings = deletedVideoIds?.length ?? 0;
+    const unusedTags = rows ?? 0;
+    __log.info(`[Media Tag] Cleaned dirtyMappings=${dirtyMappings}, unusedTags=${unusedTags}`);
+    return { dirtyMappings, unusedTags };
+}
+
+/**
  * 批量处理标签文本并转换为 tagId 列表
  * @param {string[]} tags - 标签列表
  * @returns {Promise<number[]>}

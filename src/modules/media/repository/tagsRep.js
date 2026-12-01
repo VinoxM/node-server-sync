@@ -22,5 +22,14 @@ export default {
     insertOne: tag => {
         const sql = 'INSERT INTO tags(name) VALUES(?)';
         return __sqliteDB.insert(sql, [tag], null, dbName);
+    },
+
+    /**
+     * 清理无任何视频引用的孤儿标签
+     * @returns {Promise<ExecResult>}
+     */
+    deleteUnusedTags: () => {
+        const sql = 'DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM video_tag_map vtm WHERE vtm.tag_id = tags.id)';
+        return __sqliteDB.delete(sql, [], null, dbName);
     }
 };

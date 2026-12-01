@@ -9,15 +9,15 @@ const { POST } = apiMethodConst;
 const { needSecret } = managementSupporter;
 
 /**
- * 媒体后台标签映射管理路由模块 (`/media/manage/videosTagMapping/*`)
+ * 媒体后台标签映射管理路由模块 (`/media/manage/tag/*`)
  */
 export default defineRoutes({
-    basePath: "/media/manage/videosTagMapping",
+    basePath: "/media/manage/tag",
 
     /**
      * 清理孤儿脏 video_tag_map 映射记录
      */
-    "/clean": {
+    "/cleanTagMapping": {
         method: POST,
         needSecret,
         needAuth: { clients: [NEED_AUTH_CLIENT.MANAGE, NEED_AUTH_CLIENT.API_POST] },

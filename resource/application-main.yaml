@@ -79,6 +79,9 @@ schedule:
   mediaCrawl:
     enable: true
     corn: 0 14 0/2 * * *
+  mediaTagClean:
+    enable: true
+    cron: 0 30 3 * * *
 rss:
   convertMkvToMp4:
     enable: false
