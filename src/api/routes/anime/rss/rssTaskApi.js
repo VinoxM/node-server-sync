@@ -5,7 +5,7 @@ import {
     completeTask, deleteTask,
     pauseTask, queryTaskTorrentInfo,
     resumeTask, updateTaskStatus, addRssTaskFromWebhook,
-    deleteTaskBatch
+    deleteTaskBatch, notifyTorrentComplete
 } from "#modules/anime/service/rss/rssTaskService.js";
 import { NEED_AUTH_CLIENT, needAuthSingleClient } from "#constants/authorizationConst.js";
 import { defineRoutes } from "#utils/defineUtil.js";
@@ -33,15 +33,32 @@ export default defineRoutes({
     },
 
     /**
-     * 接收下载器完成等状态流转回调并触发剧集解析/任务完成流程
-     * 请求体参数：{ uuid: string, status: string }
+     * 轻量异步唤醒：接收 qBittorrent 下载完成通知，CAS 抢占后入队立即返回
+     * 请求体参数：{ hash: string }
+     */
+    "/notifyComplete": {
+        method: POST,
+        allowCIDR,
+        needSecret,
+        preCheck: req => checkBodyKeyNotBlank(req, 'hash'),
+        callback: req => notifyTorrentComplete(req.body.hash)
+    },
+
+    /**
+     * 接收下载器完成等状态流转回调（过渡期兼容旧脚本，支持 hash 或 uuid）
+     * 请求体参数：{ hash?: string, uuid?: string, status: string }
      */
     "/updateTaskStatus": {
         method: POST,
         allowCIDR,
         needSecret,
-        preCheck: req => checkBodyKeysNotBlank(req, ['uuid', 'status']),
-        callback: req => updateTaskStatus(req.body.uuid, req.body.status)
+        preCheck: req => {
+            checkBodyKeyNotBlank(req, 'status');
+            if (__isBlank(req.body?.hash) && __isBlank(req.body?.uuid)) {
+                __throwMessage('Missing required field: hash or uuid.');
+            }
+        },
+        callback: req => updateTaskStatus(req.body.hash || req.body.uuid, req.body.status)
     },
 
     /**

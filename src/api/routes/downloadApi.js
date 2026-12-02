@@ -45,7 +45,7 @@ export default defineRoutes({
             }
         },
         callback: (/** @type {ApiRequest} */ req) => {
-            return qbitService.torrentInfo(req.body.uuid, req.body.hash);
+            return qbitService.torrentInfo(req.body.hash || req.body.uuid);
         }
     },
 

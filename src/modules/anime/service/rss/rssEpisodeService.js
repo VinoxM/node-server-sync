@@ -1,6 +1,13 @@
-import { EPISODE_STATUS, EPISODE_FAILED_REASON, CAN_NOT_RETRY_FAILED_EPISODE_REASON } from "#modules/anime/constants/rssTaskStatusConst.js";
+import {
+    EPISODE_STATUS,
+    EPISODE_FAILED_STATUS,
+    EPISODE_FAILED_REASON,
+    CAN_NOT_RETRY_FAILED_EPISODE_STATUS,
+    TASK_STATUS
+} from "#modules/anime/constants/rssTaskStatusConst.js";
 import { getMinioClient } from "#core/instance/minioClient.js";
 import rssEpisodeRep from "#modules/anime/repository/rss/rssEpisodeRep.js";
+import rssTaskRep from "#modules/anime/repository/rss/rssTaskRep.js";
 import { getEpisodeMatches } from "#modules/anime/service/rss/rssResultService.js";
 import path, { join } from 'path';
 import { pushNotification } from "#api/sockets/notification.js";
@@ -13,9 +20,55 @@ import {
 import { backfillSubtitleFonts, resolveEpisodeSubtitle } from "#modules/anime/service/rss/rssSubtitleService.js";
 import { insertFont, matchSubtitleFont } from "#modules/anime/service/rss/rssFontsService.js";
 import rssSubscribeRep from "#modules/anime/repository/rss/rssSubscribeRep.js";
+import { deleteTorrent, torrentInfo } from "#modules/download/qbitorrentService.js";
+
+/** 统一串行解析/重试队列（防止自动解析与手动重试并发争抢同一文件） */
+let episodeResolveQueue = Promise.resolve();
 
 /**
- * 更新剧集状态, 用于给下载服务在下载完成后钩子脚本中更新剧集状态
+ * 将剧集解析或重试任务投递到全局串行队列中执行，保留当前 Tracer 上下文
+ * @template T
+ * @param {() => Promise<T>} fn - 异步执行函数
+ * @returns {Promise<T>}
+ */
+export function runInEpisodeResolveQueue(fn) {
+    const store = Tracer.getStore();
+    const current = episodeResolveQueue.then(() => Tracer.run(store, fn));
+    episodeResolveQueue = current.catch(() => { });
+    return current;
+}
+
+/**
+ * 剧集单文件处理结构化错误（携带失败原因码与中间上下文）
+ */
+export class EpisodeProcessError extends Error {
+    /**
+     * @param {string} reason - 失败原因枚举 (EPISODE_FAILED_REASON)
+     * @param {string} message - 可读错误描述
+     * @param {{ episode?: string|null, minioLink?: string|null, fileName?: string|null, episodeId?: number|null }} [context={}]
+     */
+    constructor(reason, message, context = {}) {
+        super(message);
+        this.name = 'EpisodeProcessError';
+        this.reason = reason;
+        this.episode = context.episode ?? null;
+        this.minioLink = context.minioLink ?? null;
+        this.fileName = context.fileName ?? null;
+        this.episodeId = context.episodeId ?? null;
+    }
+}
+
+const MINIO_MOVE_STATUS_MAP = Object.freeze({
+    [-2]: 'Generate executor failed.',
+    [-1]: 'Minio client not ready.',
+    0: 'SUCCESS',
+    1: 'Execute script failed.',
+    124: 'Execute script timed out.',
+    255: 'Script execution missing params.'
+});
+
+/**
+ * 更新剧集状态（过渡期兼容旧下载完成回调脚本）
  * @param {number} id - 剧集 ID
  * @param {string} status - 状态
  * @returns {Promise<{ rows: number }>}
@@ -24,7 +77,7 @@ export async function updateEpisodeStatus(id, status) {
     if (!Object.values(EPISODE_STATUS).includes(status)) {
         __throwMessage('Invalid episode status.');
     }
-    __log.info(`[RssTask] Update rss episode[${id}] status: ${status}`);
+    __log.info(`[RssEpisode] Update rss episode[${id}] status: ${status}`);
     return rssEpisodeRep.updateStatusById(id, status);
 }
 
@@ -137,68 +190,117 @@ export async function deleteEpisodeBatch(episodeIds) {
 }
 
 /**
- * 重试解析并入库失败的异常剧集
- * @param {number} failedEpisodeId - 异常剧集记录主键 ID
- * @returns {Promise<void>}
+ * 统一单视频文件处理流水线（供正常任务解析与异常剧集重试共享）
+ * 严格遵循顺序：格式校验 -> 集数解析 -> 查重拦截 -> MKV 抽字幕/字体 -> MKV 转 MP4 -> 占位入库 -> 上传 MinIO -> 标记完成
+ * @param {Object} ctx - 处理上下文
+ * @param {number} ctx.rssTaskId - 种子任务 ID
+ * @param {number} ctx.rssSubsId - 订阅 ID
+ * @param {{ name: string, season: string }} ctx.rssSubs - 订阅元数据
+ * @param {string} ctx.rootPath - 本地根目录
+ * @param {string} ctx.fileName - 相对文件路径
+ * @param {string|null} [ctx.presetEpisode=null] - 预设/人工修正集数（为空时自动解析）
+ * @param {boolean} [ctx.streamProgress=false] - 是否通过 Tracer 输出流式进度
+ * @param {(newFileName: string) => Promise<void>} [ctx.onFileNameChanged] - MKV 转 MP4 后文件名变更回调
+ * @returns {Promise<{ episodeId: number, episode: string, minioLink: string, filePath: string, fileName: string }>}
  */
-export async function retryFailedEpisode(failedEpisodeId) {
-    const failed = await rssEpisodeRep.selectOneFailedById(failedEpisodeId);
-    if (!failed) {
-        __throwMessage('Failed episode not found.');
-    }
+export async function processSingleEpisodeFile(ctx) {
+    const {
+        rssTaskId,
+        rssSubsId,
+        rssSubs,
+        rootPath,
+        presetEpisode = null,
+        streamProgress = false,
+        onFileNameChanged = null
+    } = ctx;
 
-    if (CAN_NOT_RETRY_FAILED_EPISODE_REASON.includes(failed.reason)) {
-        __throwMessage('Failed episode cannot retry.');
-    }
-
-    let episode = failed.episode;
-    const rssTaskId = failed.rssTaskId;
-    const rssSubsId = failed.rssSubsId;
-    const fileName = failed.fileName;
+    let fileName = ctx.fileName;
     const simpleFileName = path.basename(fileName);
-    const rootPath = failed.rootPath;
     let ext = path.extname(simpleFileName);
     let filePath = join(rootPath, fileName);
+    const animeName = rssSubs.name;
 
     if (!isFileExtAnime(ext)) {
-        __throwMessage('Not a video file.');
+        throw new EpisodeProcessError(
+            EPISODE_FAILED_REASON.UNKNOWN,
+            `Not a video file: ${fileName}`,
+            { fileName }
+        );
     }
 
-    const rssSubs = await rssSubscribeRep.selectOneById(rssSubsId);
-    if (!rssSubs) {
-        __throwMessage('Rss subscribe not found.');
+    // 1. 先解析集数（使用 __isNotBlank 避免空字符串 "" 绕过 ??=）
+    let episode = __isNotBlank(presetEpisode) ? String(presetEpisode).trim() : getAnimeEpisode(simpleFileName);
+    if (__isBlank(episode)) {
+        // 阶段 3 预留：本地小模型同步/兜底解析入口（当前默认返回 null）
+        episode = await resolveEpisodeWithAiFallback({
+            rssTaskId,
+            rssSubsId,
+            animeName,
+            fileName,
+            simpleFileName
+        });
+    }
+    if (__isBlank(episode)) {
+        __log.error(`[RssEpisode] Task[${rssTaskId}] resolve episode failed: ${filePath}`);
+        throw new EpisodeProcessError(
+            EPISODE_FAILED_REASON.RESOLVE_FAILED,
+            `Unable to resolve episode from file name: ${simpleFileName}`,
+            { fileName }
+        );
     }
 
-    if (__env.get('rss.extractMkvSubtitle.enable', false) && ext === '.mkv') {
-        const mkvFileName = join(rootPath, fileName);
-        __log.info(`[RssEpisode] Failed episode[${failedEpisodeId}] episode file is mkv, ready to extract subtitles: ${mkvFileName}`);
+    // 2. 先查重（忽略此前上传失败的 FAILED 占位行，避免重试死锁）
+    const exists = await rssEpisodeRep.selectExistsBySubsIdAndEpisode(rssSubsId, episode);
+    if (exists) {
+        __log.error(`[RssEpisode] Task[${rssTaskId}] episode[${episode}] already exists: ${filePath}`);
+        throw new EpisodeProcessError(
+            EPISODE_FAILED_REASON.EPISODE_EXISTS,
+            `Episode [${episode}] already exists.`,
+            { episode, fileName }
+        );
+    }
+
+    // 3. MKV 内嵌字幕与字体抽取（此时已持有确定集数）
+    if (__env.get('rss.extractMkvSubtitle.enable', false) && ext.toLowerCase() === '.mkv') {
+        const mkvFileName = filePath;
+        __log.info(`[RssEpisode] Task[${rssTaskId}] file is mkv, extracting subtitles: ${mkvFileName}`);
         const { result: extractSubtitles, code: extractSubtitleCode } = await extractMkvSubtitles(mkvFileName);
         if (extractSubtitleCode < 100) {
-            __throwMessage('Extract file mkv subtitle failed.');
+            __log.warn(`[RssEpisode] Task[${rssTaskId}] extract mkv subtitle failed. Code: ${extractSubtitleCode}`);
+            throw new EpisodeProcessError(
+                EPISODE_FAILED_REASON.EXTRACT_SUBTITLE_FAILED,
+                `Extract MKV subtitles failed (code: ${extractSubtitleCode}).`,
+                { episode, fileName }
+            );
         }
 
-        // extract subtitles
         const subtitleCount = extractSubtitles.length;
         if (subtitleCount > 0) {
             const subtitleFilePath = mkvFileName + '.subtitle';
-            __log.info(`[RssEpisode] Failed episode[${failedEpisodeId}] episode file extracted ${subtitleCount} subtitles: ${subtitleFilePath}`);
+            __log.info(`[RssEpisode] Task[${rssTaskId}] extracted ${subtitleCount} subtitles: ${subtitleFilePath}`);
 
-            // extract fonts
             const { result: extractFonts, code: extractFontCode } = await extractMkvFonts(mkvFileName);
             if (extractFontCode < 100) {
-                __throwMessage('Extract file mkv fonts failed.');
+                __log.warn(`[RssEpisode] Task[${rssTaskId}] extract mkv fonts failed. Code: ${extractFontCode}`);
+                throw new EpisodeProcessError(
+                    EPISODE_FAILED_REASON.EXTRACT_FONTS_FAILED,
+                    `Extract MKV fonts failed (code: ${extractFontCode}).`,
+                    { episode, fileName }
+                );
             }
             const fontsFilePath = mkvFileName + '.font';
-            __log.info(`[RssEpisode] Failed episode[${failedEpisodeId}] episode file extracted ${extractFonts.length} fonts: ${fontsFilePath}`);
+            __log.info(`[RssEpisode] Task[${rssTaskId}] extracted ${extractFonts.length} fonts: ${fontsFilePath}`);
 
-            // resolve subtitles
             let hasFailed = false;
             for (const { file: subtitleFile } of extractSubtitles) {
-                const resolveResult = await resolveEpisodeSubtitle(rssTaskId, rssSubsId, subtitleFile, subtitleFilePath, rssSubs.season, rssSubs.name, subtitleFile, episode);
+                const resolveResult = await resolveEpisodeSubtitle(
+                    rssTaskId, rssSubsId, subtitleFile, subtitleFilePath,
+                    rssSubs.season, animeName, subtitleFile, episode
+                );
                 if (!resolveResult.fileRemoved) {
                     hasFailed = true;
                 } else if (resolveResult.missingFonts.length > 0) {
-                    __log.info(`[RssEpisode] Failed episode[${failedEpisodeId}] subtitle missing fonts:`, ...resolveResult.missingFonts);
+                    __log.info(`[RssEpisode] Task[${rssTaskId}] subtitle missing fonts:`, ...resolveResult.missingFonts);
                     const backfillFonts = {};
                     for (const missingFont of resolveResult.missingFonts) {
                         const matchFont = matchSubtitleFont(missingFont, extractFonts);
@@ -210,88 +312,205 @@ export async function retryFailedEpisode(failedEpisodeId) {
                 }
             }
             if (!hasFailed) {
-                __log.info(`[RssEpisode] Failed episode[${failedEpisodeId}] all extract subtitle resolved, remove folders:`, subtitleFilePath, fontsFilePath);
+                __log.info(`[RssEpisode] Task[${rssTaskId}] all extracted subtitles resolved, removing temp folders:`, subtitleFilePath, fontsFilePath);
                 await removeRemoteEmptyFolders([subtitleFilePath, fontsFilePath]);
             } else {
-                __log.warn(`[RssEpisode] Failed episode[${failedEpisodeId}] any extract subtitle resolved failed: ${subtitleFilePath}`);
+                __log.warn(`[RssEpisode] Task[${rssTaskId}] some extracted subtitles failed to resolve: ${subtitleFilePath}`);
             }
         }
     }
 
-    if (__env.get('rss.convertMkvToMp4.enable', false) && ext === '.mkv') {
+    // 4. MKV 转 MP4
+    if (__env.get('rss.convertMkvToMp4.enable', false) && ext.toLowerCase() === '.mkv') {
         const mp4FileName = fileName.substring(0, fileName.length - 4) + '.mp4';
         const mp4FilePath = join(rootPath, mp4FileName);
-        __log.info(`[RssEpisode] Failed episode[${failedEpisodeId}] file is mkv, ready to convert to mp4: ${filePath} -> ${mp4FilePath}`);
-        Tracer.tryStreamMessage('Try to convert mkv file to mp4.');
+        __log.info(`[RssEpisode] Task[${rssTaskId}] converting mkv to mp4: ${filePath} -> ${mp4FilePath}`);
+        streamProgress && Tracer.tryStreamMessage('Try to convert mkv file to mp4.');
         const convertResult = await convertMkvToMp4(filePath, mp4FilePath);
         if (convertResult === 0) {
-            Tracer.tryStreamMessage('Convert mkv file to mp4 success.');
-            failed.fileName = mp4FileName;
+            streamProgress && Tracer.tryStreamMessage('Convert mkv file to mp4 success.');
             const originFilePath = filePath;
+            fileName = mp4FileName;
             filePath = mp4FilePath;
             ext = '.mp4';
-            __log.info(`[RssEpisode] Failed episode[${failedEpisodeId}] file convert to mp4 success. Remove origin mkv file: ${originFilePath}`);
-            await rssEpisodeRep.updateFailedEpisodeFileNameById(mp4FileName, failedEpisodeId);
+            if (typeof onFileNameChanged === 'function') {
+                await onFileNameChanged(mp4FileName);
+            }
+            __log.info(`[RssEpisode] Task[${rssTaskId}] convert to mp4 success, removing origin mkv: ${originFilePath}`);
             await removeRemoteFiles([originFilePath]);
         } else {
-            __throwMessage('Convert file mkv to mp4 failed.');
+            throw new EpisodeProcessError(
+                EPISODE_FAILED_REASON.CONVERT_MKV_TO_MP4_FAILED,
+                `Convert MKV to MP4 failed (code: ${convertResult}).`,
+                { episode, fileName }
+            );
         }
     }
 
-    const animeName = rssSubs.name;
-
-    // generate episode and validate
-    episode ??= getAnimeEpisode(simpleFileName);
-    if (!episode) {
-        __log.error(`[RssEpisode] Resolve failedEpisode[${failedEpisodeId}] failed: ${filePath}`);
-        await rssEpisodeRep.updateFailedReasonById(failedEpisodeId, EPISODE_FAILED_REASON.RESOLVE_FAILED);
-        __throwMessage('Resolve episode failed.');
-    }
-
-    // check episode exists
-    const exists = await rssEpisodeRep.selectExistsBySubsIdAndEpisode(rssSubsId, episode);
-    if (exists) {
-        __log.error(`[RssEpisode] Resolve failedEpisode[${failedEpisodeId}] failed. Cause episode[${episode}] exists.`);
-        await rssEpisodeRep.updateFailedReasonById(failedEpisodeId, EPISODE_FAILED_REASON.EPISODE_EXISTS, episode);
-        __throwMessage('Episode exists.');
-    }
-
-    // generate minio link and save
+    // 5. 生成 MinIO 链接并写入/复用 PREPARED 占位记录
     const minioLink = generateMinioLink(rssSubs.season, animeName, episode, ext);
-    __log.info(`[RssEpisode] Resolve failedEpisode[${failedEpisodeId}] success: ${filePath} ==> ${minioLink}`);
-    const rssEpisode = {
+    __log.info(`[RssEpisode] Task[${rssTaskId}] prepared episode[${episode}]: ${filePath} ==> ${minioLink}`);
+    const { lastId, rows } = await rssEpisodeRep.upsertPreparedEpisode({
         rssTaskId,
         rssSubsId,
         episode,
         minioLink,
         status: EPISODE_STATUS.PREPARED
-    };
-    const { lastId, rows } = await rssEpisodeRep.insertOne(rssEpisode);
-
-    // save failed
-    if (rows === 0) {
-        __log.error(`[RssEpisode] Insert failedEpisode[${failedEpisodeId}] failed: ${filePath} ==> ${minioLink}. Cause episode[${episode}] exists.`);
-        await rssEpisodeRep.updateFailedMinioLinkAndReasonById(failedEpisodeId, minioLink, EPISODE_FAILED_REASON.EPISODE_EXISTS, episode);
-        __throwMessage('Episode exists.');
+    });
+    if (rows === 0 || !lastId) {
+        __log.error(`[RssEpisode] Task[${rssTaskId}] insert episode[${episode}] conflicted: ${minioLink}`);
+        throw new EpisodeProcessError(
+            EPISODE_FAILED_REASON.EPISODE_EXISTS,
+            `Episode [${episode}] already exists on insert.`,
+            { episode, minioLink, fileName }
+        );
     }
 
-    // call minio move
-    const code = await executeRetryFailedEpisodeResolveCommand(filePath, minioLink);
-
-    const statusMap = {
-        [-2]: 'Generate executor failed.',
-        [-1]: 'Minio client not ready.',
-        0: "SUCCESS",
-        1: "Execute script failed.",
-        255: "Script execution missing params."
-    };
-
+    // 6. 统一由 node-server 通过 SSH 将远端文件剪切上传至 MinIO
+    streamProgress && Tracer.tryStreamMessage(`Uploading episode [${episode}] to MinIO.`);
+    const code = await executeMoveFileToMinio(filePath, minioLink);
     if (code === 0) {
-        await rssEpisodeRep.updateFailedReasonById(failedEpisodeId, EPISODE_FAILED_REASON.SUCCESS, episode);
         await rssEpisodeRep.updateStatusById(lastId, EPISODE_STATUS.COMPLETE);
-    } else {
-        await rssEpisodeRep.updateStatusById(lastId, EPISODE_STATUS.FAILED);
-        __throwMessage(statusMap[code] || `UNKNOWN_ERROR_${code}`);
+        streamProgress && Tracer.tryStreamMessage(`Episode [${episode}] upload complete.`);
+        return { episodeId: lastId, episode, minioLink, filePath, fileName };
+    }
+
+    await rssEpisodeRep.updateStatusById(lastId, EPISODE_STATUS.FAILED);
+    const errText = MINIO_MOVE_STATUS_MAP[code] || `UNKNOWN_ERROR_${code}`;
+    throw new EpisodeProcessError(
+        EPISODE_FAILED_REASON.UPLOAD_MINIO_FAILED,
+        `Upload to MinIO failed: ${errText} (code: ${code})`,
+        { episode, minioLink, fileName, episodeId: lastId }
+    );
+}
+
+/**
+ * 重试解析并入库失败的异常剧集（带 CAS 防重入锁、共享串行队列与统一流水线）
+ * @param {number} failedEpisodeId - 异常剧集记录主键 ID
+ * @returns {Promise<void>}
+ */
+export async function retryFailedEpisode(failedEpisodeId) {
+    const failed = await rssEpisodeRep.selectOneFailedById(failedEpisodeId);
+    if (!failed) {
+        __throwMessage('Failed episode not found.');
+    }
+
+    if (CAN_NOT_RETRY_FAILED_EPISODE_STATUS.includes(failed.status)) {
+        __throwMessage('Failed episode cannot retry.');
+    }
+
+    // CAS 原子抢锁：防止前端连点或并发重复执行
+    const { rows: locked } = await rssEpisodeRep.casUpdateFailedStatus(
+        failedEpisodeId,
+        [EPISODE_FAILED_STATUS.PENDING, EPISODE_FAILED_STATUS.IGNORED],
+        EPISODE_FAILED_STATUS.RETRYING
+    );
+    if (locked === 0) {
+        __throwMessage('Failed episode is already retrying or resolved.');
+    }
+
+    return runInEpisodeResolveQueue(async () => {
+        const rssTaskId = failed.rssTaskId;
+        const rssSubsId = failed.rssSubsId;
+        const rootPath = failed.rootPath;
+        let currentFileName = failed.fileName;
+
+        try {
+            const rssSubs = await rssSubscribeRep.selectOneById(rssSubsId);
+            if (!rssSubs) {
+                throw new EpisodeProcessError(
+                    EPISODE_FAILED_REASON.UNKNOWN,
+                    'Rss subscribe not found.',
+                    { fileName: currentFileName }
+                );
+            }
+
+            const result = await processSingleEpisodeFile({
+                rssTaskId,
+                rssSubsId,
+                rssSubs,
+                rootPath,
+                fileName: currentFileName,
+                presetEpisode: failed.episode,
+                streamProgress: true,
+                onFileNameChanged: async (mp4FileName) => {
+                    currentFileName = mp4FileName;
+                    await rssEpisodeRep.updateFailedEpisodeFileNameById(mp4FileName, failedEpisodeId);
+                }
+            });
+
+            // 修复成功：更新 status = RESOLVED，保留原始 reason 便于审计
+            await rssEpisodeRep.markFailedResolved(failedEpisodeId, {
+                episode: result.episode,
+                minioLink: result.minioLink,
+                fileName: result.fileName
+            });
+
+            // 检查同任务下是否已无未解决异常，若有则尝试自动将任务推进至 COMPLETE
+            await tryAutoCompleteParentTask(rssTaskId);
+        } catch (err) {
+            const reason = err instanceof EpisodeProcessError ? err.reason : EPISODE_FAILED_REASON.UNKNOWN;
+            const errorMessage = err?.message ?? String(err);
+            const episode = err instanceof EpisodeProcessError ? err.episode : failed.episode;
+            const minioLink = err instanceof EpisodeProcessError ? err.minioLink : failed.minioLink;
+            const fileName = (err instanceof EpisodeProcessError && err.fileName) ? err.fileName : currentFileName;
+
+            await rssEpisodeRep.markFailedRetryFailed(failedEpisodeId, {
+                reason,
+                errorMessage,
+                episode,
+                minioLink,
+                fileName
+            });
+            __throwMessage(errorMessage);
+        }
+    });
+}
+
+/**
+ * 忽略指定异常剧集（如 NCOP/PV/CM 等非正片视频），不再计入未处理角标
+ * @param {number} failedEpisodeId - 异常剧集 ID
+ * @returns {Promise<void>}
+ */
+export async function ignoreFailedEpisode(failedEpisodeId) {
+    const failed = await rssEpisodeRep.selectOneFailedById(failedEpisodeId);
+    if (!failed) {
+        __throwMessage('Failed episode not found.');
+    }
+    const { rows } = await rssEpisodeRep.ignoreFailedEpisodeById(failedEpisodeId);
+    if (rows === 0) {
+        __throwMessage('Failed episode cannot be ignored in current status.');
+    }
+    await tryAutoCompleteParentTask(failed.rssTaskId);
+}
+
+/**
+ * 当同一任务下所有异常记录均已解决/忽略时，尝试自动完成父任务并清理 qBittorrent 种子
+ * @param {number} rssTaskId - 种子任务 ID
+ * @returns {Promise<void>}
+ */
+async function tryAutoCompleteParentTask(rssTaskId) {
+    try {
+        const remaining = await rssEpisodeRep.countUnresolvedFailedByTaskId(rssTaskId);
+        if (remaining > 0) return;
+
+        const task = await rssTaskRep.selectById(rssTaskId);
+        if (!task || ![TASK_STATUS.PARTIALLY_COMPLETE, TASK_STATUS.RESOLVE_FAILED].includes(task.status)) {
+            return;
+        }
+        const hash = task.hash;
+        if (hash) {
+            const info = await torrentInfo(hash).catch(() => null);
+            if (info && info.progress === 1) {
+                await deleteTorrent(info.hash || hash).catch(e => {
+                    __log.warn(`[RssEpisode] Auto-complete deleteTorrent failed for task[${rssTaskId}]:`, e?.message ?? e);
+                });
+            }
+        }
+        await rssTaskRep.updateStatusById(rssTaskId, TASK_STATUS.COMPLETE, null);
+        __log.info(`[RssEpisode] All failed episodes cleared for task[${rssTaskId}], parent task marked COMPLETE.`);
+    } catch (err) {
+        __log.warn(`[RssEpisode] tryAutoCompleteParentTask[${rssTaskId}] skipped:`, err?.message ?? err);
     }
 }
 
@@ -301,7 +520,7 @@ export async function retryFailedEpisode(failedEpisodeId) {
  * @param {string} minioLink - MinIO 相对路径
  * @returns {Promise<number>} 执行状态码 (0 为成功)
  */
-async function executeRetryFailedEpisodeResolveCommand(filePath, minioLink) {
+async function executeMoveFileToMinio(filePath, minioLink) {
     const client = getMinioClient();
     if (!client.ready()) {
         logAndPushNotification(`Upload minio object failed. Cause client not ready.`);
@@ -361,4 +580,77 @@ export async function deleteFailedEpisodeBatch(failedEpisodeIds) {
 function logAndPushNotification(message) {
     __log.error(message);
     pushNotification(message);
+}
+
+/* ================= 阶段 3 预留：本地小模型 (Qwen2.5-3B) 兜底入口 ================= */
+
+/**
+ * [阶段 3 预留] 单视频文件正则未命中时的 AI 集数解析兜底入口
+ * 当前为空实现（直接返回 null，交由 rss_episode_failed 走异步兜底或人工处理）
+ * @param {Object} _context - 文件与订阅上下文
+ * @param {number} _context.rssTaskId - 任务 ID
+ * @param {number} _context.rssSubsId - 订阅 ID
+ * @param {string} _context.animeName - 番剧名称
+ * @param {string} _context.fileName - 相对文件路径
+ * @param {string} _context.simpleFileName - 文件基名
+ * @returns {Promise<string|null>} 提取出的合法单集集数或 null
+ */
+export async function resolveEpisodeWithAiFallback(_context) {
+    // TODO(Stage 3): 接入本地 Qwen2.5-3B（附带该订阅已有集数上下文 + response_format JSON Schema + 白名单校验）
+    return null;
+}
+
+/**
+ * [阶段 3 预留] 异步批量扫描 rss_episode_failed (status=PENDING, reason=RESOLVE_FAILED, ai_status=0)
+ * 使用本地小模型识别非标正片集数或识别 NCOP/PV/CM 等非正片视频，回填 ai_episode / ai_status
+ * @param {AbortSignal} [_signal] - 定时任务协同取消信号
+ * @param {{ batchSize?: number, autoRetry?: boolean }} [_options={}] - 批次与执行选项
+ * @returns {Promise<{ processed: number, resolved: number, ignored: number, unresolvable: number }>}
+ */
+export async function backfillFailedEpisodesWithAi(_signal, _options = {}) {
+    // TODO(Stage 3):
+    // 1. const { data } = await rssEpisodeRep.selectPendingAiFailedEpisodes(batchSize);
+    // 2. 串行（并发 1）调用本地 Qwen2.5-3B（temperature: 0, max_tokens: 64, repeat_penalty: 1.0, frequency_penalty: 0, response_format）
+    // 3. 识别为 NCOP/PV/CM -> 标记建议忽略或直接 ignoreFailedEpisode；
+    //    识别出合法单集号 -> 白名单校验 + 对齐补零位数 -> updateFailedAiResult(id, ep, RESOLVED)（可选自动触发 retryFailedEpisode）；
+    //    无法识别 -> updateFailedAiResult(id, null, UNRESOLVABLE) 防止重复唤醒推理。
+    __log.debug('[RssEpisode][Stage3Stub] backfillFailedEpisodesWithAi is not implemented yet, skipped.');
+    return { processed: 0, resolved: 0, ignored: 0, unresolvable: 0 };
+}
+
+
+/* ================= 阶段 3 预留：本地小模型 (Qwen2.5-3B) 兜底入口 ================= */
+
+/**
+ * [阶段 3 预留] 单视频文件正则未命中时的 AI 集数解析兜底入口
+ * 当前为空实现（直接返回 null，交由 rss_episode_failed 走异步兜底或人工处理）
+ * @param {Object} _context - 文件与订阅上下文
+ * @param {number} _context.rssTaskId - 任务 ID
+ * @param {number} _context.rssSubsId - 订阅 ID
+ * @param {string} _context.animeName - 番剧名称
+ * @param {string} _context.fileName - 相对文件路径
+ * @param {string} _context.simpleFileName - 文件基名
+ * @returns {Promise<string|null>} 提取出的合法单集集数或 null
+ */
+export async function resolveEpisodeWithAiFallback(_context) {
+    // TODO(Stage 3): 接入本地 Qwen2.5-3B（附带该订阅已有集数上下文 + response_format JSON Schema + 白名单校验）
+    return null;
+}
+
+/**
+ * [阶段 3 预留] 异步批量扫描 rss_episode_failed (status=PENDING, reason=RESOLVE_FAILED, ai_status=0)
+ * 使用本地小模型识别非标正片集数或识别 NCOP/PV/CM 等非正片视频，回填 ai_episode / ai_status
+ * @param {AbortSignal} [_signal] - 定时任务协同取消信号
+ * @param {{ batchSize?: number, autoRetry?: boolean }} [_options={}] - 批次与执行选项
+ * @returns {Promise<{ processed: number, resolved: number, ignored: number, unresolvable: number }>}
+ */
+export async function backfillFailedEpisodesWithAi(_signal, _options = {}) {
+    // TODO(Stage 3):
+    // 1. const { data } = await rssEpisodeRep.selectPendingAiFailedEpisodes(batchSize);
+    // 2. 串行（并发 1）调用本地 Qwen2.5-3B（temperature: 0, max_tokens: 64, repeat_penalty: 1.0, frequency_penalty: 0, response_format）
+    // 3. 识别为 NCOP/PV/CM -> 标记建议忽略或直接 ignoreFailedEpisode；
+    //    识别出合法单集号 -> 白名单校验 + 对齐补零位数 -> updateFailedAiResult(id, ep, RESOLVED)（可选自动触发 retryFailedEpisode）；
+    //    无法识别 -> updateFailedAiResult(id, null, UNRESOLVABLE) 防止重复唤醒推理。
+    __log.debug('[RssEpisode][Stage3Stub] backfillFailedEpisodesWithAi is not implemented yet, skipped.');
+    return { processed: 0, resolved: 0, ignored: 0, unresolvable: 0 };
 }

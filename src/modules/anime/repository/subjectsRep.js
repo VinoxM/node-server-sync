@@ -1,6 +1,6 @@
 import { isCurSeason } from "#utils/dateUtil.js";
 import { RSS_SUBTITLE_STATUS } from "#modules/anime/constants/rssSubtitleStatusConst.js";
-import { EPISODE_FAILED_REASON } from "#modules/anime/constants/rssTaskStatusConst.js";
+import { UNRESOLVED_FAILED_EPISODE_STATUS } from "#modules/anime/constants/rssTaskStatusConst.js";
 import { SUBJECT_HIDE_VALUE, SUBJECT_NSFW_VALUE, SUBJECT_PLATFORM_SEARCH_MAPPING, SUBSCRIBE_FIN_VALUE, SUBSCRIBE_GOON_VALUE, SUBSCRIBE_RESULT_HIDE_VALUE } from "#modules/anime/constants/subjectConstant.js";
 import { SUBJECT_RESULT_MAP } from "../entity/subjectResultMap.js";
 
@@ -432,7 +432,7 @@ export default {
             + 'LEFT JOIN rss_result rr ON rr.pid=rs.id '
             + `LEFT JOIN rss_torrent_task rtt ON rs.id = rtt.rss_subs_id `
             + `LEFT JOIN rss_episode e ON rs.id = e.rss_subs_id `
-            + `LEFT JOIN rss_episode_failed ef ON rs.id = ef.rss_subs_id AND ef.reason != ${ EPISODE_FAILED_REASON.SUCCESS } `
+            + `LEFT JOIN rss_episode_failed ef ON rs.id = ef.rss_subs_id AND ef.status IN (${ UNRESOLVED_FAILED_EPISODE_STATUS.map(s => `'${ s }'`).join(',') }) `
             + `LEFT JOIN rss_episode_subtitle es ON rs.id = es.rss_subs_id AND es.status = ${ RSS_SUBTITLE_STATUS.FAILED } `
             + `WHERE${ whereCause.join(whereJoin) } `
             + `GROUP BY t.id, subsId`;
@@ -466,7 +466,7 @@ export default {
             + 'LEFT JOIN rss_result rr ON rr.pid=rs.id '
             + `LEFT JOIN rss_torrent_task rtt ON rs.id = rtt.rss_subs_id `
             + `LEFT JOIN rss_episode e ON rs.id = e.rss_subs_id `
-            + `LEFT JOIN rss_episode_failed ef ON rs.id = ef.rss_subs_id AND ef.reason != ${ EPISODE_FAILED_REASON.SUCCESS } `
+            + `LEFT JOIN rss_episode_failed ef ON rs.id = ef.rss_subs_id AND ef.status IN (${ UNRESOLVED_FAILED_EPISODE_STATUS.map(s => `'${ s }'`).join(',') }) `
             + `LEFT JOIN rss_episode_subtitle es ON rs.id = es.rss_subs_id AND es.status = ${ RSS_SUBTITLE_STATUS.FAILED } `
             + `WHERE t.id =? `
             + `GROUP BY t.id, subsId`;

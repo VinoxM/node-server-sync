@@ -79,9 +79,14 @@ sqlite:
             `torrent_uuid` varchar(12) DEFAULT NULL,
             `torrent_hash` varchar(256) DEFAULT NULL,
             `status` varchar(1) NOT NULL,
+            `error_message` text DEFAULT NULL,
+            `create_time` datetime DEFAULT NULL,
+            `update_time` datetime DEFAULT NULL,
             CONSTRAINT `idx_rss_result_id` UNIQUE (`rss_result_id`)
           );
           CREATE INDEX `idx_rss_tt_subs_id` ON rss_torrent_task(`rss_subs_id`);
+          CREATE INDEX `idx_rss_tt_hash` ON rss_torrent_task(`torrent_hash`);
+          CREATE INDEX `idx_rss_tt_status` ON rss_torrent_task(`status`);
       - tableName: rss_episode
         DDL: |
           CREATE TABLE rss_episode (
@@ -99,18 +104,26 @@ sqlite:
       - tableName: rss_episode_failed
         DDL: |
           CREATE TABLE rss_episode_failed (
-            `id` integer PRIMARY KEY NOT NULL,
+            `id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
             `rss_task_id` integer NOT NULL,
             `rss_subs_id` integer NOT NULL,
             `episode` varchar(10) DEFAULT NULL,
             `minio_link` varchar(500) DEFAULT NULL,
             `root_path` varchar(500) NOT NULL,
             `file_name` varchar(500) NOT NULL,
-            `reason` varchar(1) NOT NULL,
-            `create_time` datetime NOT NULL
+            `status` varchar(2) NOT NULL DEFAULT '0',
+            `reason` varchar(4) NOT NULL,
+            `error_message` text DEFAULT NULL,
+            `retry_count` integer NOT NULL DEFAULT 0,
+            `ai_episode` varchar(10) DEFAULT NULL,
+            `ai_status` integer NOT NULL DEFAULT 0,
+            `create_time` datetime NOT NULL,
+            `update_time` datetime DEFAULT NULL,
+            CONSTRAINT `idx_rss_epf_task_file` UNIQUE (`rss_task_id`, `file_name`)
           );
           CREATE INDEX `idx_rss_epf_subs_id` ON rss_episode_failed(`rss_subs_id`);
           CREATE INDEX `idx_rss_epf_task_id` ON rss_episode_failed(`rss_task_id`);
+          CREATE INDEX `idx_rss_epf_status` ON rss_episode_failed(`status`);
       - tableName: rss_episode_subtitle
         DDL: |
           CREATE TABLE rss_episode_subtitle (

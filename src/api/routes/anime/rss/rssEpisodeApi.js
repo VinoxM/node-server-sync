@@ -4,6 +4,7 @@ import {
     deleteEpisodeBatch,
     deleteFailedEpisodeBatch,
     deleteOneEpisode, deleteOneFailedEpisode,
+    ignoreFailedEpisode,
     retryFailedEpisode, updateEpisodeStatus, updateFailedEpisode
 } from '#modules/anime/service/rss/rssEpisodeService.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
@@ -83,6 +84,19 @@ export default defineRoutes({
         needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['id', 'rootPath', 'fileName']) && checkBodyKeysExists(req, ['episode', 'link']),
         callback: req => updateFailedEpisode(req.body)
+    },
+
+    /**
+     * 忽略指定的异常剧集记录（如 NCOP/PV/CM 等非正片，不再计入未处理异常）
+     * 请求体参数：{ failedEpisodeId: number }
+     */
+    '/ignoreFailedEpisode': {
+        method: POST,
+        needAuth,
+        allowCIDR,
+        needSecret,
+        preCheck: req => checkBodyKeyNotBlank(req, 'failedEpisodeId'),
+        callback: req => ignoreFailedEpisode(req.body.failedEpisodeId)
     },
 
     /**

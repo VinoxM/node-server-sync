@@ -19,6 +19,18 @@ function invalidateTaskCacheByUUID(uuid) {
     }
 }
 
+function invalidateTaskCacheByHash(hash) {
+    taskCacheVersion += 1;
+    const target = typeof hash === 'string' ? hash.trim().toLowerCase() : null;
+    if (!target) return;
+    for (const key of taskCache.keys()) {
+        const cachedHash = taskCache.get(key)?.hash;
+        if (typeof cachedHash === 'string' && cachedHash.toLowerCase() === target) {
+            taskCache.delete(key);
+        }
+    }
+}
+
 function getFromCache(ids) {
     const excludes = [];
     const results = [];
@@ -41,6 +53,10 @@ function saveCache(results) {
     });
 }
 
+const BASE_TASK_SELECT = 'SELECT id, rss_subs_id AS rssSubsId, rss_result_id AS rssResultId, ' +
+    'torrent_uuid AS uuid, torrent_hash AS hash, status, error_message AS errorMessage, ' +
+    'create_time AS createTime, update_time AS updateTime FROM rss_torrent_task ';
+
 /**
  * RSS 种子下载任务持久化仓储服务
  */
@@ -59,10 +75,10 @@ export default {
     /**
      * 根据订阅 ID 查询任务列表及关联的抓取结果条目详细信息
      * @param {number} subsId - 订阅 ID
-     * @returns {Promise<QueryResult<{ id: number, rssSubsId: number, rssResultId: number, status: string, title: string, episode: string, pubDate: string, hide: number }>>}
+     * @returns {Promise<QueryResult<{ id: number, rssSubsId: number, rssResultId: number, status: string, errorMessage: string|null, title: string, episode: string, pubDate: string, hide: number }>>}
      */
     selectBySubsIdWithResultExists: (subsId) => {
-        const sql = 'SELECT rtt.id, rtt.rss_subs_id, rtt.rss_result_id, rtt.status, rr.title, rr.episode, rr.pub_date, rr.hide ' +
+        const sql = 'SELECT rtt.id, rtt.rss_subs_id, rtt.rss_result_id, rtt.status, rtt.error_message, rtt.create_time, rtt.update_time, rr.title, rr.episode, rr.pub_date, rr.hide ' +
             'FROM rss_torrent_task rtt ' +
             'LEFT JOIN rss_result rr ON rr.id=rtt.rss_result_id ' +
             'WHERE rtt.rss_subs_id = ?';
@@ -80,14 +96,54 @@ export default {
     },
 
     /**
-     * 根据任务 UUID 查询任务记录
+     * 根据任务主键 ID 查询完整任务记录
+     * @param {number} id - 任务 ID
+     * @returns {Promise<{ id: number, rssSubsId: number, rssResultId: number, uuid: string|null, hash: string|null, status: string, errorMessage: string|null, createTime: any, updateTime: any }|null>}
+     */
+    selectById: (id) => {
+        const sql = BASE_TASK_SELECT + 'WHERE id = ?';
+        return __sqliteDB.selectOne(sql, [id], null, dbName);
+    },
+
+    /**
+     * 根据种子 InfoHash 查询任务记录（优先取最新一条）
+     * @param {string} hash - 种子 InfoHash
+     * @returns {Promise<{ id: number, rssSubsId: number, rssResultId: number, uuid: string|null, hash: string|null, status: string, errorMessage: string|null, createTime: any, updateTime: any }|null>}
+     */
+    selectByHash: (hash) => {
+        const sql = BASE_TASK_SELECT + 'WHERE LOWER(torrent_hash) = LOWER(?) ORDER BY id DESC LIMIT 1';
+        return __sqliteDB.selectOne(sql, [String(hash).trim()], null, dbName);
+    },
+
+    /**
+     * 根据任务 UUID 查询任务记录（兼容旧回调过渡期）
      * @param {string} uuid - qBittorrent 任务 UUID
-     * @returns {Promise<{ id: number, rssSubsId: number, rssResultId: number, uuid: string, hash: string, status: string }|null>}
+     * @returns {Promise<{ id: number, rssSubsId: number, rssResultId: number, uuid: string|null, hash: string|null, status: string, errorMessage: string|null, createTime: any, updateTime: any }|null>}
      */
     selectByUUID: (uuid) => {
-        const sql = 'SELECT id, rss_subs_id as rssSubsId, rss_result_id as rssResultId, torrent_uuid as uuid, torrent_hash as hash, status FROM rss_torrent_task ' +
-            'WHERE torrent_uuid = ?';
+        const sql = BASE_TASK_SELECT + 'WHERE torrent_uuid = ?';
         return __sqliteDB.selectOne(sql, [uuid], null, dbName);
+    },
+
+    /**
+     * 按任务状态查询全部任务列表（供轮询巡检 DOWNLOADING 任务）
+     * @param {string} status - 任务状态枚举
+     * @returns {Promise<QueryResult<{ id: number, rssSubsId: number, rssResultId: number, uuid: string|null, hash: string|null, status: string, errorMessage: string|null, createTime: any, updateTime: any }>>}
+     */
+    selectByStatus: (status) => {
+        const sql = BASE_TASK_SELECT + 'WHERE status = ? ORDER BY id ASC';
+        return __sqliteDB.selectAll(sql, [status], null, dbName);
+    },
+
+    /**
+     * 查询停留在指定状态超过阈值的超时/僵尸任务（如卡在 RESOLVING）
+     * @param {string} status - 任务状态枚举
+     * @param {Date} beforeTime - 截止时间戳
+     * @returns {Promise<QueryResult<{ id: number, rssSubsId: number, rssResultId: number, uuid: string|null, hash: string|null, status: string, errorMessage: string|null, createTime: any, updateTime: any }>>}
+     */
+    selectStaleByStatus: (status, beforeTime) => {
+        const sql = BASE_TASK_SELECT + 'WHERE status = ? AND update_time IS NOT NULL AND update_time < ? ORDER BY id ASC';
+        return __sqliteDB.selectAll(sql, [status, beforeTime], null, dbName);
     },
 
     /**
@@ -95,27 +151,86 @@ export default {
      * @param {Object} rssTask - 任务数据
      * @param {number} rssTask.rssSubsId - 订阅 ID
      * @param {number} rssTask.resultId - 抓取条目 ID
-     * @param {string} [rssTask.uuid] - 客户端任务 UUID
-     * @param {string} [rssTask.hash] - 种子 Hash
+     * @param {string} [rssTask.uuid] - 兼容旧版客户端任务 UUID
+     * @param {string} [rssTask.hash] - 种子 InfoHash
      * @param {string} [rssTask.status='0'] - 任务状态
+     * @param {string|null} [rssTask.errorMessage=null] - 任务级错误信息
      * @param {TransactionDB} [transactionDB] - 可选的事务句柄
      * @returns {Promise<ExecResult>}
      */
     insertOne: (rssTask, transactionDB) => {
-        const sql = 'INSERT INTO rss_torrent_task (rss_subs_id, rss_result_id, torrent_uuid, torrent_hash, status) VALUES (?,?,?,?,?)';
-        const params = [rssTask.rssSubsId, rssTask.resultId, rssTask.uuid ?? null, rssTask.hash ?? null, rssTask.status ?? '0'];
+        const now = new Date();
+        const normalizedHash = typeof rssTask.hash === 'string' && rssTask.hash.trim() ? rssTask.hash.trim().toLowerCase() : null;
+        const sql = 'INSERT INTO rss_torrent_task (rss_subs_id, rss_result_id, torrent_uuid, torrent_hash, status, error_message, create_time, update_time) VALUES (?,?,?,?,?,?,?,?)';
+        const params = [
+            rssTask.rssSubsId,
+            rssTask.resultId,
+            rssTask.uuid ?? null,
+            normalizedHash,
+            rssTask.status ?? '0',
+            rssTask.errorMessage ?? null,
+            now,
+            now
+        ];
         return (transactionDB || __sqliteDB).insert(sql, params, null, dbName);
     },
 
     /**
-     * 根据 UUID 更新任务状态
-     * @param {string} uuid - 任务 UUID
+     * 基于主键 ID 的原子 CAS 状态抢占（防止轮询与回调并发重复触发）
+     * @param {number} id - 任务 ID
+     * @param {string} fromStatus - 预期前置状态
+     * @param {string} toStatus - 目标状态
+     * @param {string|null} [errorMessage=null] - 可选错误信息
+     * @returns {Promise<ExecResult>} rows === 1 表示抢占成功
+     */
+    casUpdateStatusById: async (id, fromStatus, toStatus, errorMessage = null) => {
+        const sql = 'UPDATE rss_torrent_task SET status = ?, error_message = ?, update_time = ? WHERE id = ? AND status = ?';
+        const result = await __sqliteDB.update(sql, [toStatus, errorMessage, new Date(), id, fromStatus], null, dbName);
+        if (result.rows > 0) invalidateTaskCacheById(id);
+        return result;
+    },
+
+    /**
+     * 基于 InfoHash 的原子 CAS 状态抢占
+     * @param {string} hash - 种子 InfoHash
+     * @param {string} fromStatus - 预期前置状态
+     * @param {string} toStatus - 目标状态
+     * @param {string|null} [errorMessage=null] - 可选错误信息
+     * @returns {Promise<ExecResult>} rows === 1 表示抢占成功
+     */
+    casUpdateStatusByHash: async (hash, fromStatus, toStatus, errorMessage = null) => {
+        const normalized = String(hash).trim().toLowerCase();
+        const sql = 'UPDATE rss_torrent_task SET status = ?, error_message = ?, update_time = ? WHERE LOWER(torrent_hash) = ? AND status = ?';
+        const result = await __sqliteDB.update(sql, [toStatus, errorMessage, new Date(), normalized, fromStatus], null, dbName);
+        if (result.rows > 0) invalidateTaskCacheByHash(normalized);
+        return result;
+    },
+
+    /**
+     * 根据 InfoHash 更新任务状态
+     * @param {string} hash - 种子 InfoHash
      * @param {string} status - 目标状态
+     * @param {string|null} [errorMessage=null] - 错误信息
      * @returns {Promise<ExecResult>}
      */
-    updateStatusByUUID: async (uuid, status) => {
-        const sql = 'UPDATE rss_torrent_task SET status = ? WHERE torrent_uuid = ?';
-        const result = await __sqliteDB.update(sql, [status, uuid], null, dbName);
+    updateStatusByHash: async (hash, status, errorMessage = null) => {
+        const normalized = String(hash).trim().toLowerCase();
+        const sql = 'UPDATE rss_torrent_task SET status = ?, error_message = ?, update_time = ? WHERE LOWER(torrent_hash) = ?';
+        const result = await __sqliteDB.update(sql, [status, errorMessage, new Date(), normalized], null, dbName);
+        invalidateTaskCacheByHash(normalized);
+        return result;
+    },
+
+    /**
+     * 根据 UUID 更新任务状态（过渡期兼容）
+     * @param {string} uuid - 任务 UUID
+     * @param {string} status - 目标状态
+     * @param {string|null} [errorMessage=null] - 错误信息
+     * @returns {Promise<ExecResult>}
+     */
+    updateStatusByUUID: async (uuid, status, errorMessage = null) => {
+        const sql = 'UPDATE rss_torrent_task SET status = ?, error_message = ?, update_time = ? WHERE torrent_uuid = ?';
+        const result = await __sqliteDB.update(sql, [status, errorMessage, new Date(), uuid], null, dbName);
         invalidateTaskCacheByUUID(uuid);
         return result;
     },
@@ -124,11 +239,12 @@ export default {
      * 根据主键 ID 更新任务状态
      * @param {number} id - 任务 ID
      * @param {string} status - 目标状态
+     * @param {string|null} [errorMessage=null] - 错误信息
      * @returns {Promise<ExecResult>}
      */
-    updateStatusById: async (id, status) => {
-        const sql = 'UPDATE rss_torrent_task SET status = ? WHERE id = ?';
-        const result = await __sqliteDB.update(sql, [status, id], null, dbName);
+    updateStatusById: async (id, status, errorMessage = null) => {
+        const sql = 'UPDATE rss_torrent_task SET status = ?, error_message = ?, update_time = ? WHERE id = ?';
+        const result = await __sqliteDB.update(sql, [status, errorMessage, new Date(), id], null, dbName);
         invalidateTaskCacheById(id);
         return result;
     },
@@ -140,14 +256,15 @@ export default {
      * @returns {Promise<ExecResult>}
      */
     updateTaskHashById: async (id, hash) => {
-        const sql = 'UPDATE rss_torrent_task SET torrent_hash = ? WHERE id = ?';
-        const result = await __sqliteDB.update(sql, [hash, id], null, dbName);
+        const normalized = typeof hash === 'string' ? hash.trim().toLowerCase() : hash;
+        const sql = 'UPDATE rss_torrent_task SET torrent_hash = ?, update_time = ? WHERE id = ?';
+        const result = await __sqliteDB.update(sql, [normalized, new Date(), id], null, dbName);
         invalidateTaskCacheById(id);
         return result;
     },
 
     /**
-    * 根据 ID 列表批量查询任务信息（带 LRU 缓存，写入成功后失效）
+     * 根据 ID 列表批量查询任务信息（带 LRU 缓存，写入成功后失效）
      * @param {number[]} ids - 任务 ID 列表
      * @returns {Promise<Array<{ id: number, hash: string, uuid: string, status: string }>>}
      */

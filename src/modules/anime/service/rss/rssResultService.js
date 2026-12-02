@@ -159,3 +159,21 @@ function handleRssResultSort(rssResult) {
         }
     }
 }
+
+/* ================= 阶段 3 预留：本地小模型 (Qwen2.5-3B) 集数回填入口 ================= */
+
+/**
+ * [阶段 3 预留] 异步批量回填 rss_result 中正则未命中 (episode = '-') 的记录集数
+ * 当前为空实现，待阶段 3 接入本地 Qwen2.5-3B（temperature: 0, response_format JSON Schema, 白名单校验与防重标记）
+ * @param {AbortSignal} [_signal] - 定时任务协同取消信号
+ * @param {{ batchSize?: number, timeout?: number }} [_options={}] - 批次与超时配置
+ * @returns {Promise<{ processed: number, resolved: number, skipped: number }>}
+ */
+export async function backfillUnresolvedResultEpisodesWithAi(_signal, _options = {}) {
+    // TODO(Stage 3):
+    // 1. 扫描 rss_result 中 episode = '-' 且尚未标记 AI 已尝试的新记录（限 batchSize 条）
+    // 2. 串行（并发 1）调用本地 Qwen2.5-3B 解析集数并做严格白名单校验
+    // 3. 回写 episode 与 sort，对有效新增集数触发完结状态复核；对剧场版/无集号记录打已尝试标记防止重复唤醒模型
+    __log.debug('[RssResult][Stage3Stub] backfillUnresolvedResultEpisodesWithAi is not implemented yet, skipped.');
+    return { processed: 0, resolved: 0, skipped: 0 };
+}
