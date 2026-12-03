@@ -4,7 +4,8 @@ import syncDeviceRep from '../repository/syncDeviceRep.js';
 import syncProfileRep from '../repository/syncProfileRep.js';
 import vaultMetaRep from '../repository/vaultMetaRep.js';
 import vaultEntryRep from '../repository/vaultEntryRep.js';
-import { SYNC_ENTITY_TYPE, SYNC_PULL_LIMIT, VAULT_CONFIG, VAULT_ERROR_CODE } from '../constants/magicBookConst.js';
+import { applyTodoChangeInTx } from './todoService.js';
+import { SYNC_ENTITY_TYPE, SYNC_PULL_LIMIT, TODO_ERROR_CODE, VAULT_CONFIG, VAULT_ERROR_CODE } from '../constants/magicBookConst.js';
 
 const dbName = 'magic_book';
 
@@ -19,11 +20,32 @@ export const pullChanges = async (uid, cursor = 0, limit = SYNC_PULL_LIMIT.DEFAU
     const validLimit = Math.min(Math.max(1, Number(limit) || SYNC_PULL_LIMIT.DEFAULT), SYNC_PULL_LIMIT.MAX);
     const validCursor = Math.max(0, Number(cursor) || 0);
 
-    let entityTypes = null;
+    let requestedEntityTypes = null;
+    let allowedEntityTypes = null;
     if (Array.isArray(optionsOrEntityTypes)) {
-        entityTypes = optionsOrEntityTypes;
+        requestedEntityTypes = optionsOrEntityTypes;
     } else if (optionsOrEntityTypes && typeof optionsOrEntityTypes === 'object') {
-        entityTypes = optionsOrEntityTypes.entity_types || optionsOrEntityTypes.entityTypes || null;
+        requestedEntityTypes = optionsOrEntityTypes.entity_types || optionsOrEntityTypes.entityTypes || null;
+        allowedEntityTypes = optionsOrEntityTypes.allowedEntityTypes || optionsOrEntityTypes.allowed_entity_types || null;
+    }
+
+    let entityTypes = null;
+    if (Array.isArray(allowedEntityTypes)) {
+        if (Array.isArray(requestedEntityTypes) && requestedEntityTypes.length > 0) {
+            entityTypes = requestedEntityTypes.filter((type) => allowedEntityTypes.includes(type));
+        } else {
+            entityTypes = [...allowedEntityTypes];
+        }
+        // 空交集安全拦截：绝不透传空数组给仓库层（避免跳过 IN 过滤泄出全表流水）
+        if (entityTypes.length === 0) {
+            return {
+                has_more: false,
+                next_cursor: validCursor,
+                changes: []
+            };
+        }
+    } else if (Array.isArray(requestedEntityTypes) && requestedEntityTypes.length > 0) {
+        entityTypes = requestedEntityTypes;
     }
 
     // 查询 validLimit + 1 条以判断是否有更多数据
@@ -50,6 +72,7 @@ export const pullChanges = async (uid, cursor = 0, limit = SYNC_PULL_LIMIT.DEFAU
 
         return {
             cursor: item.cursor,
+            device_id: item.deviceId || null,
             entity_type: item.entityType,
             scope_type: scopeType,
             scope_id: scopeId,
@@ -71,12 +94,13 @@ export const pullChanges = async (uid, cursor = 0, limit = SYNC_PULL_LIMIT.DEFAU
 };
 
 /**
- * 提交增量变更集合（事务执行快照更新与流水追加，自动兼容泛型与旧版格式，支持 VAULT 实体与逐条拒绝反馈）
+ * 提交增量变更集合（事务执行快照更新与流水追加，自动兼容泛型与旧版格式，支持 VAULT / TODO 实体、客户端最小权限白名单与逐条拒绝反馈）
  * @param {number} uid - 用户 ID
  * @param {string} deviceId - 设备标识
  * @param {Array<object>} changes - 变更集合
+ * @param {{ allowedEntityTypes?: ReadonlyArray<string>|null }} [options={}] - 可选权限与过滤选项
  */
-export const pushChanges = async (uid, deviceId, changes = []) => {
+export const pushChanges = async (uid, deviceId, changes = [], options = {}) => {
     __isBlank(deviceId) && __throwMessage('Device id is required.', -1, 400);
 
     // 校验设备合法性：若设备不存在或已被吊销，阻断写入
@@ -95,11 +119,16 @@ export const pushChanges = async (uid, deviceId, changes = []) => {
         };
     }
 
+    const allowedEntityTypes = Array.isArray(options?.allowedEntityTypes)
+        ? options.allowedEntityTypes
+        : (Array.isArray(options?.allowed_entity_types) ? options.allowed_entity_types : null);
+
     return __sqliteDB.getTransactionDB(async (tx) => {
         let appliedCount = 0;
         const rejectedList = [];
         let cachedVaultMeta;
         let cachedActiveCount;
+        const todoQuotaState = {};
 
         for (const change of changes) {
             const entityType = change.entity_type || change.entityType || SYNC_ENTITY_TYPE.DOCUMENT;
@@ -108,6 +137,12 @@ export const pushChanges = async (uid, deviceId, changes = []) => {
             const name = change.name || null;
             const rawValue = change.value;
             const valueStr = typeof rawValue === 'object' && rawValue !== null ? JSON.stringify(rawValue) : (rawValue ?? null);
+
+            // 客户端实体最小权限拦截
+            if (allowedEntityTypes && !allowedEntityTypes.includes(entityType)) {
+                rejectedList.push({ id: name || 'unknown', reason: TODO_ERROR_CODE.ENTITY_FORBIDDEN });
+                continue;
+            }
 
             // 统一解析与归一化 scopeType 和 scopeId（向下兼容旧客户端）
             let scopeType = change.scope_type || change.scopeType || change.scope || 'profile';
@@ -219,17 +254,17 @@ export const pushChanges = async (uid, deviceId, changes = []) => {
                     );
                 }
 
-                // 4. 用户配额硬防护 (针对活跃条目)
+                // 4. 用户配额硬防护 (针对活跃条目，仅新增或墓碑复活时递增计数)
+                let isNewOrRevived = false;
                 if (!isDeleted) {
                     if (cachedActiveCount === undefined) {
                         cachedActiveCount = await vaultEntryRep.countActiveEntries(uid, currentEpoch, tx);
                     }
-                    if (cachedActiveCount >= VAULT_CONFIG.MAX_ENTRIES_PER_USER) {
-                        const existing = await vaultEntryRep.selectEntry(uid, name, tx);
-                        if (!existing || existing.isDeleted) {
-                            rejectedList.push({ id: name, reason: VAULT_ERROR_CODE.QUOTA_EXCEEDED });
-                            continue;
-                        }
+                    const existing = await vaultEntryRep.selectEntry(uid, name, tx);
+                    isNewOrRevived = !existing || Boolean(existing.isDeleted);
+                    if (isNewOrRevived && cachedActiveCount >= VAULT_CONFIG.MAX_ENTRIES_PER_USER) {
+                        rejectedList.push({ id: name, reason: VAULT_ERROR_CODE.QUOTA_EXCEEDED });
+                        continue;
                     }
                 }
 
@@ -246,7 +281,7 @@ export const pushChanges = async (uid, deviceId, changes = []) => {
                     isDeleted
                 }, tx);
 
-                if (!isDeleted && cachedActiveCount !== undefined) {
+                if (isNewOrRevived && cachedActiveCount !== undefined) {
                     cachedActiveCount++;
                 }
 
@@ -263,6 +298,21 @@ export const pushChanges = async (uid, deviceId, changes = []) => {
                     clientTimestamp
                 }, tx);
                 appliedCount++;
+            } else if (entityType === SYNC_ENTITY_TYPE.TODO_TAB || entityType === SYNC_ENTITY_TYPE.TODO_ITEM) {
+                const res = await applyTodoChangeInTx(uid, deviceId, {
+                    entityType,
+                    id: name,
+                    value: rawValue,
+                    isDeleted,
+                    clientTimestamp,
+                    clientVersion: Number(change.client_version || change.clientVersion || 1)
+                }, todoQuotaState, tx);
+
+                if (res.rejected) {
+                    rejectedList.push(res.rejected);
+                } else if (res.applied) {
+                    appliedCount++;
+                }
             }
         }
 

@@ -1,12 +1,12 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
-import { needAuthSingleClient } from '#common/constants/authorizationConst.js';
+import { needAuthMagicBookAll } from '#common/constants/authorizationConst.js';
 import { getDeviceList, registerDevice, removeDevice } from '#modules/magicBook/service/syncDeviceService.js';
 import { getRequestTokenHash } from '#utils/requestUtil.js';
 
 const { POST } = apiMethodConst;
-const needAuth = needAuthSingleClient.MAGIC_BOOK;
+const needAuth = needAuthMagicBookAll;
 const needSecret = () => 'mAou5820.magic-book';
 
 /**

@@ -10,7 +10,7 @@
 ### 1. 业务定位
 - **产品形态**：轻量云端速记待办清单（多页签分类 + 单行速记标题 + 勾选完成 + 优先级 + 简短备注 + 拖拽排序），**不做重型日程/闹钟提醒系统**。
 - **多端消费方**：
-  1. `magic-book-desktop`（Electron 桌面端独立可贴边浮窗）；
+  1. `magic-book-desktop`（Electron 桌面端独立常驻窗口）；
   2. `magic-book-pwa`（未来独立轻量 Vue 3 + IndexedDB PWA 网页应用）；
   3. `magic-book-android`（未来基于 PWA 封装的 Capacitor Android App，可选桌面小组件）。
 
@@ -31,7 +31,7 @@
      - `/magic-book/sync/snapshot`、`/magic-book/profile/*`、`/magic-book/vault/*` 保持仅允许 `magic-book-desktop` 访问。
 5. **冲突与删除策略**：
    - 删除统一使用 `is_deleted = 1` 墓碑标记，防止离线端同步时已删条目“复活”；
-   - 同条目极端离线并发编辑采用 **LWW（后写胜出）**：在快照表更新时按 `(client_timestamp, client_version)` 比较或以服务端接收序为准并推进 `sync_changelog`，保持轻量无打断；
+   - 同条目极端离线并发编辑采用 **统一 LWW（后写胜出）**：`todo_tabs` 与 `todo_items` 均持久化 `client_timestamp` 字段，服务端快照表 UPSERT 严格按 `client_timestamp`（同时间戳时按 `client_version`）条件更新，拒绝旧时间戳覆盖新快照，保证服务端与各客户端 LWW 裁决语义 100% 一致；
    - 当客户端本地 `cursor` 落后于 7 天/30 天流水清理窗口或首次登录时，统一调用 `/magic-book/todo/snapshot` 获取全量活跃基线与最新 `server_cursor`。
 
 ---
@@ -109,6 +109,7 @@ export const needAuthMagicBookAll = Object.freeze({
             `linked_profile_id` VARCHAR(64) DEFAULT NULL,
             `is_archived` INTEGER NOT NULL DEFAULT 0,
             `client_version` BIGINT NOT NULL DEFAULT 1,
+            `client_timestamp` BIGINT NOT NULL DEFAULT 0,
             `is_deleted` INTEGER NOT NULL DEFAULT 0,
             `update_time` DATETIME NOT NULL,
             `create_time` DATETIME NOT NULL,
@@ -130,6 +131,7 @@ export const needAuthMagicBookAll = Object.freeze({
             `rank` VARCHAR(64) NOT NULL,
             `done_time` BIGINT DEFAULT NULL,
             `client_version` BIGINT NOT NULL DEFAULT 1,
+            `client_timestamp` BIGINT NOT NULL DEFAULT 0,
             `is_deleted` INTEGER NOT NULL DEFAULT 0,
             `update_time` DATETIME NOT NULL,
             `create_time` DATETIME NOT NULL,
@@ -231,7 +233,9 @@ export const TODO_ERROR_CODE = Object.freeze({
 1. **`pullChanges(uid, cursor, limit, options)`**：
    - 新增可选入参 `allowedEntityTypes`（由 `syncApi.js` 按 `req.userInfo.clientId` 传入）：
      - 若为 `magic-book-desktop`：`allowedEntityTypes = null`（不限，透传请求方 `entity_types`）；
-     - 若为 `magic-book-pwa` / `magic-book-android`：强制与 `TODO_SYNC_ENTITY_TYPES` 求交集（若请求方未传 `entity_types` 则默认 `TODO_SYNC_ENTITY_TYPES`），确保绝不泄出其他实体流水。
+     - 若为 `magic-book-pwa` / `magic-book-android`：强制与 `TODO_SYNC_ENTITY_TYPES` 求交集（若请求方未传 `entity_types` 则默认 `TODO_SYNC_ENTITY_TYPES`）；
+     - **空交集安全拦截（关键）**：若请求方显式传入了 `entity_types`（例如 `['vault']`），与 `allowedEntityTypes` 求交集后为空数组 `[]` 时，**必须直接提前返回 `{ has_more: false, next_cursor: validCursor, changes: [] }`**，严禁将空数组透传给 `syncChangelogRep.selectChangesAfterCursor`（避免跳过 `IN (...)` 条件泄出全表流水）。
+   - **补齐返回 `device_id`**：在 `pullChanges` 映射返回记录中补齐 `device_id: item.deviceId`，确保桌面端与 PWA 端防自身变更回环逻辑生效。
 2. **`pushChanges(uid, deviceId, changes, options)`**：
    - 同样接收 `allowedEntityTypes`：若某条变更的 `entity_type` 不在白名单内，跳过写入并记入 `rejected: [{ id, reason: 'ENTITY_FORBIDDEN' }]`；
    - `TODO_TAB` / `TODO_ITEM` 分支统一归一化 `scopeType = 'user'`、`scopeId = String(uid)`；
@@ -239,8 +243,8 @@ export const TODO_ERROR_CODE = Object.freeze({
      - `name` 必须为合法 UUID（`INVALID_UUID`）；
      - 非删除态：`value` 须为合法 JSON 对象，必填字段完整（`TODO_TAB`: `title`, `rank`；`TODO_ITEM`: `tab_id` 须合法 UUID, `title`, `rank`），`priority ∈ {0, 1, 2}`，`is_done ∈ {0, 1}`，`is_archived ∈ {0, 1}`（否则 `INVALID_PAYLOAD`）；
      - 字段长度校验（`title`、`note`、`rank` 超限返回 `PAYLOAD_TOO_LARGE`）；
-     - 配额校验（活跃页签 ≤ 50、活跃条目 ≤ 2000，仅对新增或墓碑复活条目触发，超限返回 `QUOTA_EXCEEDED`）；
-   - 单事务内完成 `todoTabRep.upsertTab` / `todoItemRep.upsertItem` + `syncChangelogRep.insertChangelog`（存储归一化后的 JSON 字符串，确保所有端收到一致字段结构）。
+     - 配额校验（活跃页签 ≤ 50、活跃条目 ≤ 2000，仅对新增或墓碑复活条目触发，且**仅在确认为新增或墓碑复活时递增 `cachedActiveCount`**，更新已有活跃条目不虚增计数，超限返回 `QUOTA_EXCEEDED`）；
+   - **LWW 条件落库**：单事务内执行条件 UPSERT（仅当 `excluded.client_timestamp > existing.client_timestamp` 或同时间戳且 `excluded.client_version >= existing.client_version` 时覆盖快照表并追加 `sync_changelog`；过旧时间戳变更不回退快照表，确保多端最终状态强一致）。
 
 ### 3. 待办专属端点 (`/magic-book/todo/*`)
 新建 `src/api/routes/magicBook/todoApi.js`，统一配置 `needAuth: needAuthMagicBookAll`、`needSecret: () => 'mAou5820.magic-book'`：
@@ -288,28 +292,28 @@ node-server/
 ## 六、实施任务清单与验证 Checklist
 
 ### Phase 1: 配置、鉴权与数据库底座
-- [ ] **1.1** 在 `src/common/constants/authorizationConst.js` 新增 `MAGIC_BOOK_PWA`、`MAGIC_BOOK_ANDROID`、`MAGIC_BOOK_ALL_CLIENTS` 与 `needAuthMagicBookAll`。
-- [ ] **1.2** 在 `resource/application-dev.yaml`（并记录待同步至 `k3s-deployments/node-server/extra-config.yaml`）补充新客户端的 `allowedClients` 配置。
-- [ ] **1.3** 在 `resource/application-sqlite.yaml` 的 `magic_book` 库定义中新增 `todo_tabs` 与 `todo_items` DDL 及索引。
-- [ ] **1.4** 在 `resource/execution/` 下创建幂等升迁 SQL `magic_book_todo.sort_1.sql`。
+- [x] **1.1** 在 `src/common/constants/authorizationConst.js` 新增 `MAGIC_BOOK_PWA`、`MAGIC_BOOK_ANDROID`、`MAGIC_BOOK_ALL_CLIENTS` 与 `needAuthMagicBookAll`。
+- [ ] **1.2** 在 `resource/application-dev.yaml`（本地私有配置，未入库）及 `k3s-deployments/node-server/extra-config.yaml` 补充新客户端的 `allowedClients` 配置（待环境配置同步）。
+- [x] **1.3** 在 `resource/application-sqlite.yaml` 的 `magic_book` 库定义中新增 `todo_tabs` 与 `todo_items` DDL 及索引。
+- [x] **1.4** 在 `resource/execution/20261203_103500/` 下创建幂等升迁 SQL `magic_book_todo.sort_1.sql`。
 
 ### Phase 2: Repository 与 Service 实现
-- [ ] **2.1** 在 `src/modules/magicBook/constants/magicBookConst.js` 扩展 `SYNC_ENTITY_TYPE.TODO_TAB/TODO_ITEM`、`TODO_SYNC_ENTITY_TYPES`、`TODO_CONFIG`、`TODO_ERROR_CODE`。
-- [ ] **2.2** 创建 `todoTabRep.js` 与 `todoItemRep.js`（全部操作指定 `dbName = 'magic_book'`，支持事务 `tx` 传入）。
-- [ ] **2.3** 改造 `syncService.js`：
-  - `pullChanges` 支持 `allowedEntityTypes` 白名单裁剪；
-  - `pushChanges` 支持 `TODO_TAB` / `TODO_ITEM` 校验、配额防护、事务双写快照与流水、逐条 `rejected` 反馈。
-- [ ] **2.4** 创建 `todoService.js`，实现 `getTodoSnapshot`（Keyset 分页）与 `importTodoBatch`（级联写入 changelog）。
+- [x] **2.1** 在 `src/modules/magicBook/constants/magicBookConst.js` 扩展 `SYNC_ENTITY_TYPE.TODO_TAB/TODO_ITEM`、`TODO_SYNC_ENTITY_TYPES`、`TODO_CONFIG`、`TODO_ERROR_CODE`。
+- [x] **2.2** 创建 `todoTabRep.js` 与 `todoItemRep.js`（全部操作指定 `dbName = 'magic_book'`，支持事务 `tx` 传入）。
+- [x] **2.3** 改造 `syncService.js`：
+  - `pullChanges` 支持 `allowedEntityTypes` 白名单裁剪（含空交集提前返回空结果的安全拦截）并补齐返回 `device_id`；
+  - `pushChanges` 支持 `TODO_TAB` / `TODO_ITEM` 校验、精确配额计数（仅新增/复活递增）、基于 `client_timestamp` 的 LWW 条件双写快照与流水、逐条 `rejected` 反馈。
+- [x] **2.4** 创建 `todoService.js`，实现 `getTodoSnapshot`（Keyset 分页）与 `importTodoBatch`（级联写入 changelog）。
 
 ### Phase 3: API 路由接入
-- [ ] **3.1** 升级 `deviceApi.js` 与 `syncApi.js` 使用 `needAuthMagicBookAll`，并在 `syncApi.js` 按 `req.userInfo.clientId` 注入 `allowedEntityTypes`。
-- [ ] **3.2** 新建 `todoApi.js`，暴露 `POST /magic-book/todo/snapshot` 与 `POST /magic-book/todo/import`。
+- [x] **3.1** 升级 `deviceApi.js` 与 `syncApi.js` 使用 `needAuthMagicBookAll`，并在 `syncApi.js` 按 `req.userInfo.clientId` 注入 `allowedEntityTypes`。
+- [x] **3.2** 新建 `todoApi.js`，暴露 `POST /magic-book/todo/snapshot` 与 `POST /magic-book/todo/import`。
 
 ### Phase 4: 自动验证与联调留档
-- [ ] **4.1** 对所有新增/修改 JS 文件执行 `node --check` 语法检查。
-- [ ] **4.2** 编写隔离内存 SQLite 自动化测试：
-  - 验证 `todo_tabs` / `todo_items` 增量 `push` → `pull`、墓碑软删除、配额超限与非法载荷 `rejected` 反馈；
-  - 验证非桌面端（`magic-book-pwa`）拉取/推送 `vault`/`document` 被最小权限拦截；
+- [x] **4.1** 对所有新增/修改 JS 文件执行 `node --check` 语法检查（9 个文件全部通过）。
+- [x] **4.2** 编写隔离 SQLite 自动化测试 `test/magicBookTodo.test.js`（6/6 通过）：
+  - 验证 `todo_tabs` / `todo_items` 增量 `push` → `pull`（含 `device_id` 返回）、墓碑软删除、LWW 旧时间戳不回退、精确配额超限（更新已有条目不误触）与非法载荷 `rejected` 反馈；
+  - 验证非桌面端（`magic-book-pwa`）拉取/推送 `vault`/`document` 被最小权限拦截（重点覆盖传入 `entity_types: ['vault']` 空交集返回空数组而不泄出全表）；
   - 验证 Keyset 分页 `snapshot` 与批量 `import` 级联生成流水；
   - 对核心查询执行 `EXPLAIN QUERY PLAN`，确认命中复合索引无全表扫描。
 - [ ] **4.3** 生产 K3s `extra-config.yaml` 同步补充 `magic-book-pwa` / `magic-book-android` 配置（待部署联调）。

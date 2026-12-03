@@ -6,8 +6,20 @@
 export const SYNC_ENTITY_TYPE = {
     DOCUMENT: 'document',
     PROFILE: 'profile',
-    VAULT: 'vault'
+    VAULT: 'vault',
+    TODO_TAB: 'todo_tab',
+    TODO_ITEM: 'todo_item'
 };
+
+/**
+ * Todo 实体白名单（用于轻量端最小权限隔离）
+ * @readonly
+ * @type {ReadonlyArray<string>}
+ */
+export const TODO_SYNC_ENTITY_TYPES = Object.freeze([
+    SYNC_ENTITY_TYPE.TODO_TAB,
+    SYNC_ENTITY_TYPE.TODO_ITEM
+]);
 
 /**
  * Magic Book 配置作用域类型常量 (泛型二维作用域模型)
@@ -71,5 +83,37 @@ export const VAULT_ERROR_CODE = Object.freeze({
     KDF_PARAM_INSECURE: 'KDF_PARAM_INSECURE',
     RESET_CONFIRM_REQUIRED: 'RESET_CONFIRM_REQUIRED',
     INVALID_UUID: 'INVALID_UUID'
+});
+
+/**
+ * 待办业务配额与输入安全限制
+ * @readonly
+ */
+export const TODO_CONFIG = Object.freeze({
+    MAX_TABS_PER_USER: 50,            // 单用户最大活跃页签数
+    MAX_ITEMS_PER_USER: 2000,         // 单用户最大活跃待办数
+    MAX_TAB_TITLE_LENGTH: 64,         // 页签标题最大字符数
+    MAX_ITEM_TITLE_LENGTH: 255,       // 条目标题最大字符数
+    MAX_ITEM_NOTE_LENGTH: 4096,       // 单条备注最大字符数 (4KB)
+    MAX_RANK_LENGTH: 64,              // Fractional Indexing 排序键上限
+    MAX_COLOR_LENGTH: 16,             // 颜色值长度上限
+    MAX_ICON_LENGTH: 32,              // 图标名长度上限
+    MAX_LINKED_PROFILE_LENGTH: 64,    // 关联 Profile ID 长度上限
+    DEFAULT_PAGE_SIZE: 300,           // 快照分页默认大小
+    MAX_PAGE_SIZE: 500,               // 快照分页最大大小
+    MAX_IMPORT_BATCH_SIZE: 200        // 访客批量导入单批上限
+});
+
+/**
+ * 待办同步拒绝原因与标准错误码
+ * @readonly
+ * @enum {string}
+ */
+export const TODO_ERROR_CODE = Object.freeze({
+    INVALID_UUID: 'INVALID_UUID',
+    INVALID_PAYLOAD: 'INVALID_PAYLOAD',
+    PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
+    QUOTA_EXCEEDED: 'QUOTA_EXCEEDED',
+    ENTITY_FORBIDDEN: 'ENTITY_FORBIDDEN'
 });
 
