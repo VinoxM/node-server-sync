@@ -70,20 +70,6 @@ const MINIO_MOVE_STATUS_MAP = Object.freeze({
 });
 
 /**
- * 更新剧集状态（过渡期兼容旧下载完成回调脚本）
- * @param {number} id - 剧集 ID
- * @param {string} status - 状态
- * @returns {Promise<{ rows: number }>}
- */
-export async function updateEpisodeStatus(id, status) {
-    if (!Object.values(EPISODE_STATUS).includes(status)) {
-        __throwMessage('Invalid episode status.');
-    }
-    __log.info(`[RssEpisode] Update rss episode[${id}] status: ${status}`);
-    return rssEpisodeRep.updateStatusById(id, status);
-}
-
-/**
  * 校验文件扩展名是否为动画视频格式
  * @param {string} ext - 文件扩展名 (如 `.mp4`, `.mkv`)
  * @returns {boolean}

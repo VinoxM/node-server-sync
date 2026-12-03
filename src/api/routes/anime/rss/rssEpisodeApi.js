@@ -5,7 +5,7 @@ import {
     deleteFailedEpisodeBatch,
     deleteOneEpisode, deleteOneFailedEpisode,
     ignoreFailedEpisode,
-    retryFailedEpisode, updateEpisodeStatus, updateFailedEpisode
+    retryFailedEpisode, updateFailedEpisode
 } from '#modules/anime/service/rss/rssEpisodeService.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
 import { needAuthSingleClient } from '#common/constants/authorizationConst.js';
@@ -20,18 +20,6 @@ const needSecret = () => "mAou5820.anime.rssEpisode";
  */
 export default defineRoutes({
     basePath: "/anime/rss/episode",
-
-    /**
-     * 更新剧集状态（供下载服务完成钩子或任务调度回调）
-     * 请求体参数：{ id: number, status: string }
-     */
-    '/updateEpisodeStatus': {
-        method: POST,
-        allowCIDR,
-        needSecret,
-        preCheck: req => checkBodyKeysNotBlank(req, ['id', 'status']),
-        callback: req => updateEpisodeStatus(req.body.id, req.body.status)
-    },
 
     /**
      * 删除单条已入库剧集（同步清理 MinIO 媒体文件）

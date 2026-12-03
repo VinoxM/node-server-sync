@@ -4,7 +4,7 @@ import { checkBodyKeyNotBlank, checkBodyKeyNotEmptyArray, checkBodyKeysNotBlank 
 import {
     completeTask, deleteTask,
     pauseTask, queryTaskTorrentInfo,
-    resumeTask, updateTaskStatus, addRssTaskFromWebhook,
+    resumeTask, addRssTaskFromWebhook,
     deleteTaskBatch, notifyTorrentComplete
 } from "#modules/anime/service/rss/rssTaskService.js";
 import { NEED_AUTH_CLIENT, needAuthSingleClient } from "#constants/authorizationConst.js";
@@ -42,23 +42,6 @@ export default defineRoutes({
         needSecret,
         preCheck: req => checkBodyKeyNotBlank(req, 'hash'),
         callback: req => notifyTorrentComplete(req.body.hash)
-    },
-
-    /**
-     * 接收下载器完成等状态流转回调（过渡期兼容旧脚本，支持 hash 或 uuid）
-     * 请求体参数：{ hash?: string, uuid?: string, status: string }
-     */
-    "/updateTaskStatus": {
-        method: POST,
-        allowCIDR,
-        needSecret,
-        preCheck: req => {
-            checkBodyKeyNotBlank(req, 'status');
-            if (__isBlank(req.body?.hash) && __isBlank(req.body?.uuid)) {
-                __throwMessage('Missing required field: hash or uuid.');
-            }
-        },
-        callback: req => updateTaskStatus(req.body.hash || req.body.uuid, req.body.status)
     },
 
     /**

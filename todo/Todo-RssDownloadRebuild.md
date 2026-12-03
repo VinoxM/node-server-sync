@@ -151,8 +151,8 @@ CREATE INDEX `idx_rss_epf_status` ON rss_episode_failed(`status`);
   - 巡检 `status = RESOLVING` 且 `update_time` 超过 30 分钟的异常卡死任务，推送告警或按策略回退。
 - [x] **新增轻量唤醒接口**（`src/api/routes/anime/rss/rssTaskApi.js`）：
   - 新增 `POST /anime/rss/task/notifyComplete`（入参 `{ hash }`），仅做查库 + CAS 抢占 + 投递内部异步队列，**毫秒级返回**，彻底消除同步 HTTP 超时；
-  - 原 `/updateTaskStatus`、`/updateEpisodeStatus` 过渡期保留兼容，切换稳定后下线。
-- [ ] **精简或停用宿主机回调脚本 `/mnt/data/.deploy/push_to_node.sh`**：
+  - 原 `/updateTaskStatus`、`/updateEpisodeStatus` 已正式下线删除。
+- [x] **精简或停用宿主机回调脚本 `/mnt/data/.deploy/push_to_node.sh`**：
   - 方案 A（最省心）：直接关闭 qBittorrent 外部脚本，纯靠 1 分钟轮询驱动；
   - 方案 B（秒级加速）：将 117 行脚本缩减为极简唤醒（qBittorrent 传入 `%L` 和 `%I`）：
 

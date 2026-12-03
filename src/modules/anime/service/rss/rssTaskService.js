@@ -24,7 +24,6 @@ import rssSubscribeRep from '#modules/anime/repository/rss/rssSubscribeRep.js';
 import { concatTracker } from '#modules/anime/service/rss/rssTrackerService.js';
 
 const TORRENT_STOPPED_STATE = ['stoppedDL', 'stoppedUP', 'stalledUP'];
-const canUpdateStatus = [TASK_STATUS.RESOLVING, TASK_STATUS.COMPLETE, TASK_STATUS.PARTIALLY_COMPLETE];
 const canDeleteStatus = [TASK_STATUS.FAILED, TASK_STATUS.DOWNLOADING, TASK_STATUS.RESOLVE_FAILED, TASK_STATUS.COMPLETE, TASK_STATUS.PARTIALLY_COMPLETE];
 const canCompleteStatus = [TASK_STATUS.PARTIALLY_COMPLETE, TASK_STATUS.RESOLVE_FAILED];
 
@@ -254,46 +253,6 @@ export async function syncDownloadingTorrents(signal) {
     }
 
     return { checked, triggered, staleDetected };
-}
-
-/**
- * 过渡期兼容旧回调接口（支持传 hash 或旧 uuid）
- * @param {string} identifier - 种子 Hash 或旧版 UUID
- * @param {string} status - 目标状态
- * @returns {Promise<any>}
- */
-export async function updateTaskStatus(identifier, status) {
-    if (!canUpdateStatus.includes(status)) {
-        __throwMessage('Invalid task status.');
-    }
-    const rssTask = (await rssTaskRep.selectByHash(identifier)) || (await rssTaskRep.selectByUUID(identifier));
-    if (!rssTask) {
-        __throwMessage('Unknown task.');
-    }
-    switch (status) {
-        case TASK_STATUS.RESOLVING: {
-            const { rows } = await rssTaskRep.casUpdateStatusById(
-                rssTask.id,
-                TASK_STATUS.DOWNLOADING,
-                TASK_STATUS.RESOLVING,
-                null
-            );
-            if (rows === 0) {
-                __log.warn(`[RssTask] updateTaskStatus(RESOLVING) ignored for task[${rssTask.id}], current status: ${rssTask.status}`);
-                return { failed: 0, skipped: 0, result: [] };
-            }
-            return await runResolveTaskWithGuard(rssTask);
-        }
-        case TASK_STATUS.COMPLETE:
-            await rssTaskRep.updateStatusById(rssTask.id, status, null);
-            __log.info(`[RssTask] Update task[${rssTask.id}] status: Complete. Removing torrent task.`);
-            await taskCompleted(rssTask);
-            break;
-        case TASK_STATUS.PARTIALLY_COMPLETE:
-            await rssTaskRep.updateStatusById(rssTask.id, status, null);
-            __log.info(`[RssTask] Update task[${rssTask.id}] status: Partially Complete.`);
-            break;
-    }
 }
 
 /**
