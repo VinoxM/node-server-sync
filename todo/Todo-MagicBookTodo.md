@@ -1,7 +1,7 @@
 # Magic Book 云端待办页签同步服务 (node-server 设计文档)
 
 > 本文档为 `node-server` 扩展支持 **Magic Book 轻量云端待办页签（Todo Tabs & Items）** 同步业务，以及放开未来 PWA / Android 多客户端安全接入的完整设计方案与实施清单。  
-> 配套桌面端设计与清单见 [`magic-book/todo/Todo-MagicBookTodo.md`](../../magic-book/todo/Todo-MagicBookTodo.md)；既有底座契约参见 [`todo/Todo-MagicBook.md`](./Todo-MagicBook.md)。
+> 配套桌面端设计与清单见 [`magic-book/todo/Todo-MagicBookTodo.md`](../../magic-book/todo/Todo-MagicBookTodo.md)；配套 PWA 端设计与清单见 [`node-todo/todo/Todo-MagicBookTodo.md`](../../node-todo/todo/Todo-MagicBookTodo.md)；既有底座契约参见 [`todo/Todo-MagicBook.md`](./Todo-MagicBook.md)。
 
 ---
 
