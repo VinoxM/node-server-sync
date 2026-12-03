@@ -318,10 +318,13 @@ sqlite:
             `title` text DEFAULT NULL,
             `status` integer NOT NULL,
             `sort` integer NOT NULL DEFAULT 0,
-            `object_size` text DEFAULT NULL
+            `object_size` text DEFAULT NULL,
+            `error_message` text DEFAULT NULL,
+            `update_time` datetime DEFAULT NULL
           );
           CREATE UNIQUE INDEX idx_video_type1_unique ON video_minio(`video_id`) WHERE type = 1;
           CREATE INDEX idx_minio_vid_size ON video_minio (video_id, object_size);
+          CREATE INDEX idx_video_minio_status ON video_minio(`status`);
       - tableName: aria2_task
         DDL: |
           CREATE TABLE aria2_task (
@@ -331,8 +334,12 @@ sqlite:
             `file_path` varchar(500) DEFAULT NULL,
             `file_num` integer DEFAULT NULL,
             `status` integer NOT NULL,
+            `error_message` text DEFAULT NULL,
+            `update_time` datetime DEFAULT NULL,
             CONSTRAINT `idx_unique_gid` UNIQUE (`gid`)
           );
+          CREATE INDEX idx_aria2_task_status ON aria2_task(`status`);
+          CREATE INDEX idx_aria2_task_minio_id ON aria2_task(`minio_id`);
       - tableName: playlists
         DDL: |
           CREATE TABLE playlists (

@@ -33,7 +33,7 @@ export default {
      * @returns {Promise<{ id: number, videoId: number, type: number, originUri: string, link: string, status: number, objectSize: string }|null>}
      */
     selectOneById: id => {
-        const sql = 'SELECT id,video_id,type,origin_uri,link,status,object_size FROM video_minio WHERE id=?';
+        const sql = 'SELECT id,video_id,type,origin_uri,link,status,object_size,error_message,update_time FROM video_minio WHERE id=?';
         return __sqliteDB.selectOne(sql, [id], null, dbName);
     },
 
@@ -61,19 +61,29 @@ export default {
      * @returns {Promise<ExecResult>}
      */
     insertOne: minio => {
-        const sql = 'INSERT OR IGNORE INTO video_minio(video_id, type, origin_uri, link, title, status, sort) VALUES(?,?,?,?,?,?,?)';
-        return __sqliteDB.insert(sql, [minio.videoId, minio.type, minio.uri, minio.link, minio.title, minio.status, minio.sort ?? 0], null, dbName);
+        const sql = 'INSERT OR IGNORE INTO video_minio(video_id, type, origin_uri, link, title, status, sort, update_time) VALUES(?,?,?,?,?,?,?,?)';
+        return __sqliteDB.insert(sql, [minio.videoId, minio.type, minio.uri, minio.link, minio.title, minio.status, minio.sort ?? 0, new Date()], null, dbName);
     },
 
     /**
-     * 更新 MinIO 资源状态
+     * 更新 MinIO 资源状态（同步刷新 update_time；传入 errorMessage 或流转到非 FAILED 态时更新/清空 error_message）
      * @param {number} id - 主键 ID
      * @param {number} status - 目标状态
+     * @param {string|null} [errorMessage] - 可选错误信息
      * @returns {Promise<ExecResult>}
      */
-    updateStatusById: (id, status) => {
-        const sql = 'UPDATE video_minio SET status=? WHERE id=?';
-        return __sqliteDB.update(sql, [status, id], null, dbName);
+    updateStatusById: (id, status, errorMessage = undefined) => {
+        const now = new Date();
+        if (errorMessage !== undefined) {
+            const sql = 'UPDATE video_minio SET status=?, error_message=?, update_time=? WHERE id=?';
+            return __sqliteDB.update(sql, [status, errorMessage, now, id], null, dbName);
+        }
+        if (status !== MEDIA_MINIO_STATUS.FAILED) {
+            const sql = 'UPDATE video_minio SET status=?, error_message=NULL, update_time=? WHERE id=?';
+            return __sqliteDB.update(sql, [status, now, id], null, dbName);
+        }
+        const sql = 'UPDATE video_minio SET status=?, update_time=? WHERE id=?';
+        return __sqliteDB.update(sql, [status, now, id], null, dbName);
     },
 
     /**
@@ -81,25 +91,36 @@ export default {
      * @param {number} id - 主键 ID
      * @param {number} status - 目标状态
      * @param {number} currentStatus - 预期当前状态
+     * @param {string|null} [errorMessage] - 可选错误信息
      * @returns {Promise<ExecResult>}
      */
-    updateStatusByIdAndCurrentStatus: (id, status, currentStatus) => {
-        const sql = 'UPDATE video_minio SET status=? WHERE id=? AND status=?';
-        return __sqliteDB.update(sql, [status, id, currentStatus], null, dbName);
+    updateStatusByIdAndCurrentStatus: (id, status, currentStatus, errorMessage = undefined) => {
+        const now = new Date();
+        if (errorMessage !== undefined) {
+            const sql = 'UPDATE video_minio SET status=?, error_message=?, update_time=? WHERE id=? AND status=?';
+            return __sqliteDB.update(sql, [status, errorMessage, now, id, currentStatus], null, dbName);
+        }
+        if (status !== MEDIA_MINIO_STATUS.FAILED) {
+            const sql = 'UPDATE video_minio SET status=?, error_message=NULL, update_time=? WHERE id=? AND status=?';
+            return __sqliteDB.update(sql, [status, now, id, currentStatus], null, dbName);
+        }
+        const sql = 'UPDATE video_minio SET status=?, update_time=? WHERE id=? AND status=?';
+        return __sqliteDB.update(sql, [status, now, id, currentStatus], null, dbName);
     },
 
     /**
      * 将未完成 (非 COMPLETE 且非 REMOVED) 的资源状态标记为 FAILED
      * @param {number} id - 主键 ID
+     * @param {string|null} [errorMessage=null] - 错误信息
      * @returns {Promise<ExecResult>}
      */
-    setupFailedByIdWhenNotComplete: (id) => {
+    setupFailedByIdWhenNotComplete: (id, errorMessage = null) => {
         const CAN_NOT_SETUP_FAILED_MINIO_STATUS = [MEDIA_MINIO_STATUS.COMPLETE, MEDIA_MINIO_STATUS.REMOVED];
-        let sql = 'UPDATE video_minio SET status=? WHERE id=?';
+        let sql = 'UPDATE video_minio SET status=?, error_message=COALESCE(?, error_message), update_time=? WHERE id=?';
         if (CAN_NOT_SETUP_FAILED_MINIO_STATUS.length > 0) {
             sql += ` AND status NOT IN (${CAN_NOT_SETUP_FAILED_MINIO_STATUS.join(',')})`;
         }
-        return __sqliteDB.update(sql, [MEDIA_MINIO_STATUS.FAILED, id], null, dbName);
+        return __sqliteDB.update(sql, [MEDIA_MINIO_STATUS.FAILED, errorMessage, new Date(), id], null, dbName);
     },
 
     /**
@@ -141,35 +162,50 @@ export default {
      * @returns {Promise<QueryResult<{ id: number, videoId: number, type: number, originUri: string, link: string, title: string, status: number, sort: number, objectSize: string }>>}
      */
     selectByVideoId: videoId => {
-        const sql = `SELECT id, video_id, type, origin_uri, link, title, status, sort, object_size FROM video_minio WHERE video_id=?`;
+        const sql = `SELECT id, video_id, type, origin_uri, link, title, status, sort, object_size, error_message, update_time FROM video_minio WHERE video_id=?`;
         return __sqliteDB.selectAll(sql, [videoId], null, dbName);
     },
 
     /**
      * 根据 MinIO 资源 ID 数组批量查询
      * @param {number[]} minioIds - 主键 ID 数组
-     * @returns {Promise<QueryResult<{ id: number, videoId: number, type: number, originUri: string, link: string, title: string, status: number, sort: number, objectSize: string }>>}
+     * @returns {Promise<QueryResult<any>>}
      */
     selectByMinioIds: async minioIds => {
         if (__isEmptyArray(minioIds)) {
             return { rows: 0, data: [] };
         }
-        const sql = `SELECT id, video_id, type, origin_uri, link, title, status, sort, object_size FROM video_minio WHERE id IN (${minioIds.map(() => '?').join(',')})`;
+        const sql = `SELECT id, video_id, type, origin_uri, link, title, status, sort, object_size, error_message, update_time FROM video_minio WHERE id IN (${minioIds.map(() => '?').join(',')})`;
         return __sqliteDB.selectAll(sql, minioIds, null, dbName);
     },
 
     /**
-     * 查询全部处于指定状态的资源（供启动恢复扫描使用）
-     * 注意：status 无索引，属全表扫描，仅应在启动阶段调用一次。
+     * 查询全部处于指定状态的资源（已建 idx_video_minio_status 索引，供启动恢复与巡检扫描使用）
      * @param {number[]} statuses - 状态列表 (MEDIA_MINIO_STATUS)
-     * @returns {Promise<QueryResult<{ id: number, videoId: number, type: number, originUri: string, link: string, status: number }>>}
+     * @returns {Promise<QueryResult<{ id: number, videoId: number, type: number, originUri: string, link: string, status: number, errorMessage: string|null, updateTime: any }>>}
      */
     selectByStatuses: statuses => {
         if (__isEmptyArray(statuses)) {
             return Promise.resolve({ rows: 0, data: [] });
         }
-        const sql = `SELECT id, video_id, type, origin_uri, link, status FROM video_minio WHERE status IN (${statuses.map(() => '?').join(',')})`;
+        const sql = `SELECT id, video_id, type, origin_uri, link, status, error_message, update_time FROM video_minio WHERE status IN (${statuses.map(() => '?').join(',')})`;
         return __sqliteDB.selectAll(sql, statuses, null, dbName);
+    },
+
+    /**
+     * 查询停留在指定状态超过阈值的超时/僵尸记录（如卡在 UPLOADING）
+     * @param {number[]} statuses - 状态列表
+     * @param {Date} beforeTime - 截止时间戳
+     * @returns {Promise<QueryResult<any>>}
+     */
+    selectStaleByStatuses: (statuses, beforeTime) => {
+        if (__isEmptyArray(statuses)) {
+            return Promise.resolve({ rows: 0, data: [] });
+        }
+        const sql = `SELECT id, video_id, type, origin_uri, link, status, error_message, update_time ` +
+            `FROM video_minio WHERE status IN (${statuses.map(() => '?').join(',')}) ` +
+            `AND update_time IS NOT NULL AND update_time < ? ORDER BY id ASC`;
+        return __sqliteDB.selectAll(sql, [...statuses, beforeTime], null, dbName);
     },
 
     /**

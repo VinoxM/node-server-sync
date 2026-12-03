@@ -158,11 +158,11 @@ let shuttingDown = false;
  * - 迁移到其它状态时取消已排期的重试；迁移到 COMPLETE/REMOVED 时额外清除重试状态记录。
  * @param {number} id - video_minio 主键 ID
  * @param {number} status - 目标状态 (MEDIA_MINIO_STATUS)
- * @param {{ source?: string }} [options={}] - 迁移来源 (MINIO_STATUS_SOURCE)
+ * @param {{ source?: string, errorMessage?: string|null }} [options={}] - 迁移来源与可选错误信息
  * @returns {Promise<ExecResult>}
  */
 export async function transitionMinioStatus(id, status, options = {}) {
-    const { rows } = await videoMinioRep.updateStatusById(id, status);
+    const { rows } = await videoMinioRep.updateStatusById(id, status, options.errorMessage);
     if (status === MEDIA_MINIO_STATUS.FAILED) {
         await tryScheduleMinioRetry(id, options.source);
     } else {
@@ -599,7 +599,7 @@ async function executeAutoMinioRetry(minioId) {
 }
 
 /**
- * 重新尝试执行失败的 MinIO 资源上传（人工触发，会重置自动重试计数）
+ * 重新尝试执行失败的 MinIO 资源上传（人工触发，带 CAS 原子认领防连点/并发竞态，并重置自动重试计数）
  * @param {number} minioId - MinIO ID
  * @returns {Promise<number>} 1 成功，0 超时
  */
@@ -608,12 +608,43 @@ export async function retryMinio(minioId) {
     result || __throwMessage('Minio not found.');
     const { id, status } = result;
     status !== MEDIA_MINIO_STATUS.FAILED && __throwMessage('Minio can not retry.');
-    // 人工重试视为新一轮，重置计数与已排期的自动重试
-    await resetMinioRetryCounter(id);
-    const cleaned = await cleanupAria2TasksForRetry(id);
-    cleaned || __throwMessage('Minio can not retry, cause aria2 task is still downloading.');
-    const { timedOut } = await runMinioIngest(result, { detach: true });
-    return timedOut ? 0 : 1;
+
+    // 原子认领：防止前端连点或与自动重试并发下发两份 Aria2 任务
+    const { rows: claimed } = await videoMinioRep.updateStatusByIdAndCurrentStatus(
+        id,
+        MEDIA_MINIO_STATUS.PREPARED,
+        MEDIA_MINIO_STATUS.FAILED,
+        null
+    );
+    if (claimed === 0) {
+        __throwMessage('Minio is already retrying or no longer failed.');
+    }
+
+    try {
+        // 人工重试视为新一轮，重置计数与已排期的自动重试
+        await resetMinioRetryCounter(id);
+        const cleaned = await cleanupAria2TasksForRetry(id);
+        if (!cleaned) {
+            await videoMinioRep.updateStatusByIdAndCurrentStatus(
+                id,
+                MEDIA_MINIO_STATUS.FAILED,
+                MEDIA_MINIO_STATUS.PREPARED,
+                'Minio can not retry, cause aria2 task is still downloading.'
+            );
+            __throwMessage('Minio can not retry, cause aria2 task is still downloading.');
+        }
+        const { timedOut } = await runMinioIngest(result, { detach: true });
+        return timedOut ? 0 : 1;
+    } catch (err) {
+        // 若仍在 PREPARED 占位态（未进入 DOWNLOADING/UPLOADING），安全回退 FAILED 避免孤儿状态
+        await videoMinioRep.updateStatusByIdAndCurrentStatus(
+            id,
+            MEDIA_MINIO_STATUS.FAILED,
+            MEDIA_MINIO_STATUS.PREPARED,
+            err?.message ?? String(err)
+        ).catch(() => { });
+        throw err;
+    }
 }
 
 /* ============================ 启动恢复扫描 ============================ */

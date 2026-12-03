@@ -3,7 +3,7 @@ import { MEDIA_MINIO_STATUS, MEDIA_TYPE_DESCRIPTION } from "#modules/media/const
 import { getMinioClient } from "#core/instance/minioClient.js";
 import { urlContentLengthLargeThanOneMB } from '#utils/httpUtil.js';
 import { pushNotification } from '#api/sockets/notification.js';
-import { copyRemoteFileToMinio, downloadFileToMinio } from '#modules/ssh/sshExecutorService.js';
+import { copyRemoteFileToMinio, moveRemoteFileToMinio, downloadFileToMinio } from '#modules/ssh/sshExecutorService.js';
 
 /**
  * MinIO 入库纯 IO 服务（无状态副作用）
@@ -30,8 +30,33 @@ export async function isRemoteUrlLargerThanOneMB(url) {
  * @returns {Promise<boolean>} 是否成功
  */
 export async function copyLocalFileToMinio(filePath, minioLink, opts = {}) {
-    const code = await executeSshScript(filePath, minioLink, true, opts);
+    const code = await executeSshScript(filePath, minioLink, 'copy', opts);
     return code === 0;
+}
+
+const MINIO_MOVE_ERROR_MAP = Object.freeze({
+    [-2]: 'SSH executor not ready.',
+    [-1]: 'MinIO client not ready.',
+    0: 'SUCCESS',
+    1: 'Execute mc mv script failed.',
+    124: 'Execute mc mv script timed out.',
+    255: 'Script execution missing params.'
+});
+
+/**
+ * 通过 SSH 将远程临时文件剪切并上传至 MinIO（供 Aria2 下载完成入库使用，替代外部脚本 mc mv）
+ * @param {string} filePath - 远程源文件绝对路径
+ * @param {string} minioLink - MinIO 目标链接
+ * @param {{ timeoutMs?: number }} [opts={}] - 执行选项
+ * @returns {Promise<{ ok: boolean, code: number, errorMessage: string|null }>}
+ */
+export async function moveLocalFileToMinio(filePath, minioLink, opts = {}) {
+    const code = await executeSshScript(filePath, minioLink, 'move', opts);
+    if (code === 0) {
+        return { ok: true, code: 0, errorMessage: null };
+    }
+    const text = MINIO_MOVE_ERROR_MAP[code] || `UNKNOWN_ERROR_${code}`;
+    return { ok: false, code, errorMessage: `Move to MinIO failed: ${text} (code: ${code})` };
 }
 
 /**
@@ -42,7 +67,7 @@ export async function copyLocalFileToMinio(filePath, minioLink, opts = {}) {
  * @returns {Promise<boolean>} 是否成功
  */
 export async function downloadUrlToMinio(url, minioLink, opts = {}) {
-    const code = await executeSshScript(url, minioLink, false, opts);
+    const code = await executeSshScript(url, minioLink, 'download', opts);
     return code === 0;
 }
 
@@ -50,11 +75,11 @@ export async function downloadUrlToMinio(url, minioLink, opts = {}) {
  * 执行底层 SSH 上传/下载脚本
  * @param {string} resourcePath - 本地文件路径或远程 URL
  * @param {string} minioLink - MinIO 目标链接
- * @param {boolean} [isFileResource=false] - 是否为本地文件资源
+ * @param {'copy'|'move'|'download'} [mode='download'] - 操作模式
  * @param {{ timeoutMs?: number, useProxy?: boolean }} [opts={}] - 执行选项
  * @returns {Promise<number>} 脚本退出码 (-1 表示 MinIO 客户端未就绪)
  */
-async function executeSshScript(resourcePath, minioLink, isFileResource = false, opts = {}) {
+async function executeSshScript(resourcePath, minioLink, mode = 'download', opts = {}) {
     const client = getMinioClient();
     if (!client?.ready()) {
         logAndPushNotification(`Upload minio object failed. Cause client not ready.`);
@@ -62,8 +87,11 @@ async function executeSshScript(resourcePath, minioLink, isFileResource = false,
     }
     const suitableMinioLink = client.generateSuitableMinioLink(minioLink);
     const { timeoutMs, useProxy } = opts;
-    if (isFileResource) {
+    if (mode === 'copy') {
         return await copyRemoteFileToMinio(resourcePath, suitableMinioLink, { timeoutMs });
+    }
+    if (mode === 'move') {
+        return await moveRemoteFileToMinio(resourcePath, suitableMinioLink, { timeoutMs });
     }
     return await downloadFileToMinio(resourcePath, suitableMinioLink, { timeoutMs, useProxy });
 }

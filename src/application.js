@@ -3,6 +3,7 @@ import { join } from 'path';
 import { startServer } from './api/index.js';
 import { startSchedule } from './jobs/scheduleDispatcher.js';
 import { aria2SocketInitialize } from './core/instance/aria2Socket.js';
+import { registerAria2TaskListeners } from './modules/media/service/mediaTaskService.js';
 import { sseInitialize } from './modules/socket/sseStorage.js';
 import { initializeAuthTokenStore } from './modules/authorization/authorizationService.js';
 import { ipBlocker } from './core/instance/ipBlocker.js';
@@ -19,6 +20,7 @@ async function start() {
     await initializeMinioRetry();
     await startServer();
     aria2SocketInitialize();
+    registerAria2TaskListeners();
     ipBlocker.start();
     tokenBucket.start();
     await sseInitialize();

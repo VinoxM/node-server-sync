@@ -20,7 +20,7 @@ export default defineRoutes({
     basePath: "/media/task",
 
     /**
-     * Aria2 任务开始下载回调端点
+     * Aria2 任务开始下载轻量唤醒端点（过渡期兼容旧脚本，主链路已由 Aria2Socket 事件 + downloadSync 接管）
      * 请求体参数：{ gid: string }
      */
     "/onDownloadStart": {
@@ -32,7 +32,7 @@ export default defineRoutes({
     },
 
     /**
-     * Aria2 任务下载完成/失败状态流转回调端点
+     * Aria2 任务下载完成/失败轻量唤醒端点（CAS 幂等入队并立即返回，不再交由外部脚本上传）
      * 请求体参数：{ gid: string, status: number }
      */
     "/onDownloadComplete": {

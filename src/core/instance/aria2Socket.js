@@ -42,6 +42,9 @@ class Aria2Socket extends ContextSubscribe {
     /** @type {string|null} Aria2 HTTP RPC 连接地址 */
     #rpcUrl = null;
 
+    /** @type {number} Aria2 HTTP RPC 请求超时毫秒数 */
+    #timeout = 10000;
+
     /** @type {boolean} 是否正在重连中 */
     #reconnecting = false;
 
@@ -79,10 +82,11 @@ class Aria2Socket extends ContextSubscribe {
         }
         this.close(this.#client);
         const options = __env.get("aria2.rpc", {});
-        const { host, port, secret, savePath } = options;
+        const { host, port, secret, savePath, timeout } = options;
         if (!host || !port) return;
         this.#secret = secret;
         this.#savePath = savePath;
+        this.#timeout = Number(timeout) > 0 ? Number(timeout) : 10000;
         if (parseInt(port) === 443) {
             this.#wsUrl = `wss://${host}:${port}/jsonrpc`;
             this.#rpcUrl = `https://${host}:${port}/jsonrpc`;
@@ -142,15 +146,25 @@ class Aria2Socket extends ContextSubscribe {
      * @param {import('ws').Data} data - 消息数据
      */
     #onMessage(data) {
-        const payload = JSON.parse(data);
-        if (payload.method && payload.method.startsWith('aria2.on')) {
+        let payload = null;
+        try {
+            payload = JSON.parse(data);
+        } catch (e) {
+            __log.warn('[Aria2Socket] Failed to parse websocket message:', e?.message ?? e);
+            return;
+        }
+        if (payload?.method && payload.method.startsWith('aria2.on')) {
             const eventName = payload.method.split('.')[1];
-            const params = payload.params;
-            const gid = params[0].gid;
+            const gid = payload.params?.[0]?.gid;
+            if (!gid) return;
+            const cb = this.#taskCallback.get(eventName);
+            if (!cb) return;
             try {
-                this.#taskCallback.get(eventName)?.(gid);
+                Promise.resolve(cb(gid)).catch(e => {
+                    __log.error(`[Aria2Socket] Async event[${eventName}] callback error for gid=${gid}.`, e);
+                });
             } catch (e) {
-                __log.error(`[Aria2Socket] Do event[${eventName}] callback error.`, e);
+                __log.error(`[Aria2Socket] Do event[${eventName}] callback error for gid=${gid}.`, e);
             }
         }
     }
@@ -161,7 +175,7 @@ class Aria2Socket extends ContextSubscribe {
      */
     #onError(e) {
         __log.error('[Aria2Socket] Aria2 error.', e);
-        this.close();
+        this.close(this.#client);
     }
 
     /**
@@ -230,7 +244,7 @@ class Aria2Socket extends ContextSubscribe {
                 ...options
             ]
         };
-        const { data } = await axios.post(this.#rpcUrl, requestData);
+        const { data } = await axios.post(this.#rpcUrl, requestData, { timeout: this.#timeout });
         if (data.error) {
             __log.error('RPC Error:', data.error.message);
             __throwMessage(data.error.message || 'Call aria2 error.');
@@ -254,7 +268,7 @@ class Aria2Socket extends ContextSubscribe {
                 options.map(opt => ({ methodName: method, params: [`token:${this.#secret}`, ...opt] }))
             ]
         };
-        const { data } = await axios.post(this.#rpcUrl, requestData);
+        const { data } = await axios.post(this.#rpcUrl, requestData, { timeout: this.#timeout });
         if (data.error) {
             __log.error('RPC Error:', data.error.message);
             __throwMessage(data.error.message || 'Call aria2 error.');
@@ -289,7 +303,7 @@ class Aria2Socket extends ContextSubscribe {
      * @returns {Promise<{ gid: string, status: string, totalLength: string, completedLength: string, downloadSpeed: string, files: any[], dir: string }>}
      */
     async getInfo(gid) {
-        return this.#call(ARIA2_METHOD.TELL_STATUS, gid, ["gid", "status", "totalLength", "completedLength", "downloadSpeed", "files", "dir"]);
+        return this.#call(ARIA2_METHOD.TELL_STATUS, gid, ["gid", "status", "totalLength", "completedLength", "downloadSpeed", "files", "dir", "errorCode", "errorMessage"]);
     }
 
     /**
@@ -325,7 +339,7 @@ class Aria2Socket extends ContextSubscribe {
      * @returns {Promise<Array<[{ gid: string, status: string, totalLength: string, completedLength: string }]> >}
      */
     async getMultiStatus(gidArr) {
-        return this.#multiCall(ARIA2_METHOD.TELL_STATUS, ...gidArr.map(gid => ([gid, ["gid", "status", "totalLength", "completedLength"]])));
+        return this.#multiCall(ARIA2_METHOD.TELL_STATUS, ...gidArr.map(gid => ([gid, ["gid", "status", "totalLength", "completedLength", "downloadSpeed"]])));
     }
 }
 
