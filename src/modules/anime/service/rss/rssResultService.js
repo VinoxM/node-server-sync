@@ -1,6 +1,8 @@
 import { saveTrackers, multiExpandTorrentTracker, expandTorrentTracker, getTrackersMapping } from "#modules/anime/service/rss/rssTrackerService.js";
 import { GetterContextSubscribe } from '#core/context/subscribe.js';
 import rssResultRep from "#modules/anime/repository/rss/rssResultRep.js";
+import { EPISODE_FAILED_AI_STATUS } from "#modules/anime/constants/rssTaskStatusConst.js";
+import { detectEpisodePadWidth, extractRssResultEpisodeWithQwen } from "#modules/agent/service/qwenAgentService.js";
 
 const episodeMatches = new GetterContextSubscribe('episodeMatches', () => __env.get('rss.episodeMatches', []));
 
@@ -160,20 +162,84 @@ function handleRssResultSort(rssResult) {
     }
 }
 
-/* ================= 阶段 3 预留：本地小模型 (Qwen2.5-3B) 集数回填入口 ================= */
+/* ================= 阶段 3：本地小模型 (Qwen2.5-3B) 集数回填 ================= */
 
 /**
- * [阶段 3 预留] 异步批量回填 rss_result 中正则未命中 (episode = '-') 的记录集数
- * 当前为空实现，待阶段 3 接入本地 Qwen2.5-3B（temperature: 0, response_format JSON Schema, 白名单校验与防重标记）
- * @param {AbortSignal} [_signal] - 定时任务协同取消信号
- * @param {{ batchSize?: number, timeout?: number }} [_options={}] - 批次与超时配置
- * @returns {Promise<{ processed: number, resolved: number, skipped: number }>}
+ * 异步批量回填 rss_result 中正则未命中 (episode = '-') 的记录集数
+ * 严格串行（并发 1）调用本地 Qwen2.5-3B，充分复用前缀 KV Cache 并避免抢占在线槽位
+ * @param {AbortSignal} [signal] - 定时任务协同取消信号
+ * @param {{ batchSize?: number, timeout?: number, allowRange?: boolean }} [options={}] - 批次与超时配置
+ * @returns {Promise<{ processed: number, resolved: number, unresolvable: number, skipped: number, resolvedPids: number[] }>}
  */
-export async function backfillUnresolvedResultEpisodesWithAi(_signal, _options = {}) {
-    // TODO(Stage 3):
-    // 1. 扫描 rss_result 中 episode = '-' 且尚未标记 AI 已尝试的新记录（限 batchSize 条）
-    // 2. 串行（并发 1）调用本地 Qwen2.5-3B 解析集数并做严格白名单校验
-    // 3. 回写 episode 与 sort，对有效新增集数触发完结状态复核；对剧场版/无集号记录打已尝试标记防止重复唤醒模型
-    __log.debug('[RssResult][Stage3Stub] backfillUnresolvedResultEpisodesWithAi is not implemented yet, skipped.');
-    return { processed: 0, resolved: 0, skipped: 0 };
+export async function backfillUnresolvedResultEpisodesWithAi(signal, options = {}) {
+    const cfg = __env.get('rss.episodeBackfill', {});
+    const batchSize = Number(options.batchSize ?? cfg.batchSize) || 20;
+    const timeout = Number(options.timeout ?? cfg.timeout) || 30000;
+    const allowRange = options.allowRange ?? cfg.allowRange ?? true;
+
+    const { data: rows } = await rssResultRep.selectPendingAiUnresolved(batchSize);
+    if (!rows || rows.length === 0) {
+        return { processed: 0, resolved: 0, unresolvable: 0, skipped: 0, resolvedPids: [] };
+    }
+
+    let processed = 0;
+    let resolved = 0;
+    let unresolvable = 0;
+    let skipped = 0;
+    const resolvedPidSet = new Set();
+    const padWidthCache = new Map();
+
+    for (const row of rows) {
+        if (signal?.aborted) {
+            __log.warn('[RssResult][AI] Backfill aborted by signal.');
+            break;
+        }
+        processed++;
+
+        try {
+            let padWidth = padWidthCache.get(row.pid);
+            if (padWidth === undefined) {
+                const { data: recentRows } = await rssResultRep.selectRecentEpisodesByPid(row.pid, 10);
+                padWidth = detectEpisodePadWidth((recentRows || []).map(r => r.episode));
+                padWidthCache.set(row.pid, padWidth);
+            }
+
+            const aiResult = await extractRssResultEpisodeWithQwen(row.title, {
+                allowRange,
+                padWidth,
+                timeout,
+                signal
+            });
+
+            if (aiResult.valid && aiResult.episode && aiResult.episode !== '-') {
+                const sort = Number(String(aiResult.episode).split('-')[0]) || 0;
+                await rssResultRep.updateAiEpisodeResult(row.id, {
+                    episode: aiResult.episode,
+                    sort,
+                    aiStatus: EPISODE_FAILED_AI_STATUS.RESOLVED
+                });
+                resolved++;
+                resolvedPidSet.add(row.pid);
+                __log.info(`[RssResult][AI] Backfilled result[${row.id}] episode=${aiResult.episode} (type=${aiResult.type}) | ${row.title}`);
+            } else {
+                await rssResultRep.updateAiEpisodeResult(row.id, {
+                    aiStatus: EPISODE_FAILED_AI_STATUS.UNRESOLVABLE
+                });
+                unresolvable++;
+                __log.debug(`[RssResult][AI] Marked result[${row.id}] as unresolvable (type=${aiResult.type}) | ${row.title}`);
+            }
+        } catch (err) {
+            if (signal?.aborted || err?.name === 'AbortError') {
+                __log.warn('[RssResult][AI] Backfill interrupted during model request.');
+                break;
+            }
+            // 超时或服务不可达时不标记 UNRESOLVABLE，留待下轮重试
+            skipped++;
+            __log.warn(`[RssResult][AI] Backfill result[${row.id}] skipped due to error:`, err?.message ?? err);
+        }
+    }
+
+    const resolvedPids = Array.from(resolvedPidSet);
+    __log.info(`[RssResult][AI] Backfill complete. Processed: ${processed}, Resolved: ${resolved}, Unresolvable: ${unresolvable}, Skipped: ${skipped}.`);
+    return { processed, resolved, unresolvable, skipped, resolvedPids };
 }

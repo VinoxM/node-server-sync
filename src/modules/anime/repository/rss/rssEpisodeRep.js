@@ -36,6 +36,17 @@ export default {
     },
 
     /**
+     * 查询指定订阅下最近已入库的有效集数样本（供小模型消歧双集号与对齐补零宽度）
+     * @param {number} subsId - 订阅 ID
+     * @param {number} [limit=10] - 样本条数
+     * @returns {Promise<QueryResult<{ episode: string }>>}
+     */
+    selectRecentEpisodesBySubsId: (subsId, limit = 10) => {
+        const sql = 'SELECT episode FROM rss_episode WHERE rss_subs_id = ? AND status != ? ORDER BY id DESC LIMIT ?';
+        return __sqliteDB.selectAll(sql, [subsId, EPISODE_STATUS.FAILED, limit], null, dbName);
+    },
+
+    /**
      * 查询指定订阅关联的全部剧集列表
      * @param {number} subsId - rss_subscribe 主键 ID
      * @returns {Promise<QueryResult<{ id: number, rssSubsId: number, rssTaskId: number, episode: number, link: string, status: string, taskStatus: string }>>}

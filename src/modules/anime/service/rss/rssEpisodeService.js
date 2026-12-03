@@ -1,10 +1,12 @@
 import {
     EPISODE_STATUS,
     EPISODE_FAILED_STATUS,
+    EPISODE_FAILED_AI_STATUS,
     EPISODE_FAILED_REASON,
     CAN_NOT_RETRY_FAILED_EPISODE_STATUS,
     TASK_STATUS
 } from "#modules/anime/constants/rssTaskStatusConst.js";
+import { extractEpisodeFileWithQwen } from "#modules/agent/service/qwenAgentService.js";
 import { getMinioClient } from "#core/instance/minioClient.js";
 import rssEpisodeRep from "#modules/anime/repository/rss/rssEpisodeRep.js";
 import rssTaskRep from "#modules/anime/repository/rss/rssTaskRep.js";
@@ -582,38 +584,157 @@ function logAndPushNotification(message) {
     pushNotification(message);
 }
 
-/* ================= 阶段 3 预留：本地小模型 (Qwen2.5-3B) 兜底入口 ================= */
+/* ================= 阶段 3：本地小模型 (Qwen2.5-3B) 兜底能力 ================= */
 
 /**
- * [阶段 3 预留] 单视频文件正则未命中时的 AI 集数解析兜底入口
- * 当前为空实现（直接返回 null，交由 rss_episode_failed 走异步兜底或人工处理）
- * @param {Object} _context - 文件与订阅上下文
- * @param {number} _context.rssTaskId - 任务 ID
- * @param {number} _context.rssSubsId - 订阅 ID
- * @param {string} _context.animeName - 番剧名称
- * @param {string} _context.fileName - 相对文件路径
- * @param {string} _context.simpleFileName - 文件基名
+ * 单视频文件正则未命中时的同步 AI 集数解析兜底（默认关闭，需通过 rss.episodeBackfill.syncFallbackEnable 显式开启）
+ * @param {Object} context - 文件与订阅上下文
+ * @param {number} context.rssTaskId - 任务 ID
+ * @param {number} context.rssSubsId - 订阅 ID
+ * @param {string} context.animeName - 番剧名称
+ * @param {string} context.fileName - 相对文件路径
+ * @param {string} context.simpleFileName - 文件基名
  * @returns {Promise<string|null>} 提取出的合法单集集数或 null
  */
-export async function resolveEpisodeWithAiFallback(_context) {
-    // TODO(Stage 3): 接入本地 Qwen2.5-3B（附带该订阅已有集数上下文 + response_format JSON Schema + 白名单校验）
-    return null;
+export async function resolveEpisodeWithAiFallback(context) {
+    if (!__env.get('rss.episodeBackfill.syncFallbackEnable', false)) {
+        return null;
+    }
+    const timeout = Number(__env.get('rss.episodeBackfill.timeout', 30000)) || 30000;
+    try {
+        const { data: recentRows } = await rssEpisodeRep.selectRecentEpisodesBySubsId(context.rssSubsId, 10);
+        const existingEpisodes = (recentRows || []).map(r => r.episode);
+        const aiResult = await extractEpisodeFileWithQwen(
+            {
+                animeName: context.animeName,
+                fileName: context.fileName,
+                simpleFileName: context.simpleFileName,
+                existingEpisodes
+            },
+            { timeout }
+        );
+        if (aiResult.category === 'episode' && aiResult.episode) {
+            __log.info(`[RssEpisode][AI] Sync fallback resolved episode=${aiResult.episode} for file: ${context.simpleFileName}`);
+            return aiResult.episode;
+        }
+        return null;
+    } catch (err) {
+        __log.warn(`[RssEpisode][AI] Sync fallback failed for file[${context?.simpleFileName}]:`, err?.message ?? err);
+        return null;
+    }
 }
 
 /**
- * [阶段 3 预留] 异步批量扫描 rss_episode_failed (status=PENDING, reason=RESOLVE_FAILED, ai_status=0)
- * 使用本地小模型识别非标正片集数或识别 NCOP/PV/CM 等非正片视频，回填 ai_episode / ai_status
- * @param {AbortSignal} [_signal] - 定时任务协同取消信号
- * @param {{ batchSize?: number, autoRetry?: boolean }} [_options={}] - 批次与执行选项
- * @returns {Promise<{ processed: number, resolved: number, ignored: number, unresolvable: number }>}
+ * 异步批量扫描 rss_episode_failed (status=PENDING, reason=RESOLVE_FAILED, ai_status=0)
+ * 严格串行（并发 1）调用本地 Qwen2.5-3B：
+ * - 识别为 NCOP/NCED/PV/CM 等非正片：标记 ai_episode='EXTRA', ai_status=UNRESOLVABLE（若 autoIgnoreExtra=true 则自动忽略）；
+ * - 识别出合法单集号：回填 ai_episode 与 ai_status=RESOLVED（默认保守模式供人工确认；若 autoRetryFailed=true 则自动填入并触发重试）；
+ * - 无法识别：标记 ai_status=UNRESOLVABLE 防止重复唤醒推理。
+ * @param {AbortSignal} [signal] - 定时任务协同取消信号
+ * @param {{ batchSize?: number, timeout?: number, autoRetryFailed?: boolean, autoIgnoreExtra?: boolean }} [options={}] - 批次与执行选项
+ * @returns {Promise<{ processed: number, resolved: number, ignored: number, unresolvable: number, skipped: number }>}
  */
-export async function backfillFailedEpisodesWithAi(_signal, _options = {}) {
-    // TODO(Stage 3):
-    // 1. const { data } = await rssEpisodeRep.selectPendingAiFailedEpisodes(batchSize);
-    // 2. 串行（并发 1）调用本地 Qwen2.5-3B（temperature: 0, max_tokens: 64, repeat_penalty: 1.0, frequency_penalty: 0, response_format）
-    // 3. 识别为 NCOP/PV/CM -> 标记建议忽略或直接 ignoreFailedEpisode；
-    //    识别出合法单集号 -> 白名单校验 + 对齐补零位数 -> updateFailedAiResult(id, ep, RESOLVED)（可选自动触发 retryFailedEpisode）；
-    //    无法识别 -> updateFailedAiResult(id, null, UNRESOLVABLE) 防止重复唤醒推理。
-    __log.debug('[RssEpisode][Stage3Stub] backfillFailedEpisodesWithAi is not implemented yet, skipped.');
-    return { processed: 0, resolved: 0, ignored: 0, unresolvable: 0 };
+export async function backfillFailedEpisodesWithAi(signal, options = {}) {
+    const cfg = __env.get('rss.episodeBackfill', {});
+    const batchSize = Number(options.batchSize ?? cfg.batchSize) || 20;
+    const timeout = Number(options.timeout ?? cfg.timeout) || 30000;
+    const autoRetryFailed = options.autoRetryFailed ?? cfg.autoRetryFailed ?? false;
+    const autoIgnoreExtra = options.autoIgnoreExtra ?? cfg.autoIgnoreExtra ?? false;
+
+    const { data: rows } = await rssEpisodeRep.selectPendingAiFailedEpisodes(batchSize);
+    if (!rows || rows.length === 0) {
+        return { processed: 0, resolved: 0, ignored: 0, unresolvable: 0, skipped: 0 };
+    }
+
+    let processed = 0;
+    let resolved = 0;
+    let ignored = 0;
+    let unresolvable = 0;
+    let skipped = 0;
+
+    const subsCache = new Map();
+    const recentEpCache = new Map();
+
+    for (const row of rows) {
+        if (signal?.aborted) {
+            __log.warn('[RssEpisode][AI] Failed episode backfill aborted by signal.');
+            break;
+        }
+        processed++;
+
+        try {
+            let rssSubs = subsCache.get(row.rssSubsId);
+            if (rssSubs === undefined) {
+                rssSubs = await rssSubscribeRep.selectOneById(row.rssSubsId);
+                subsCache.set(row.rssSubsId, rssSubs ?? null);
+            }
+
+            let existingEpisodes = recentEpCache.get(row.rssSubsId);
+            if (existingEpisodes === undefined) {
+                const { data: recentRows } = await rssEpisodeRep.selectRecentEpisodesBySubsId(row.rssSubsId, 10);
+                existingEpisodes = (recentRows || []).map(r => r.episode);
+                recentEpCache.set(row.rssSubsId, existingEpisodes);
+            }
+
+            const simpleFileName = path.basename(row.fileName || '');
+            const aiResult = await extractEpisodeFileWithQwen(
+                {
+                    animeName: rssSubs?.name || '',
+                    fileName: row.fileName,
+                    simpleFileName,
+                    existingEpisodes
+                },
+                { timeout, signal }
+            );
+
+            if (aiResult.category === 'extra') {
+                await rssEpisodeRep.updateFailedAiResult(row.id, 'EXTRA', EPISODE_FAILED_AI_STATUS.UNRESOLVABLE);
+                ignored++;
+                __log.info(`[RssEpisode][AI] Detected extra video for failedEpisode[${row.id}]: ${simpleFileName}`);
+                if (autoIgnoreExtra) {
+                    await ignoreFailedEpisode(row.id).catch(err => {
+                        __log.warn(`[RssEpisode][AI] Auto-ignore failedEpisode[${row.id}] failed:`, err?.message ?? err);
+                    });
+                }
+            } else if (aiResult.category === 'episode' && aiResult.episode) {
+                await rssEpisodeRep.updateFailedAiResult(row.id, aiResult.episode, EPISODE_FAILED_AI_STATUS.RESOLVED);
+                resolved++;
+                __log.info(`[RssEpisode][AI] Suggested episode=${aiResult.episode} for failedEpisode[${row.id}]: ${simpleFileName}`);
+
+                if (autoRetryFailed) {
+                    const exists = await rssEpisodeRep.selectExistsBySubsIdAndEpisode(row.rssSubsId, aiResult.episode);
+                    if (!exists) {
+                        await rssEpisodeRep.updateFailedEpisodeById({
+                            id: row.id,
+                            episode: aiResult.episode,
+                            link: null,
+                            rootPath: row.rootPath,
+                            fileName: row.fileName
+                        });
+                        await retryFailedEpisode(row.id).catch(err => {
+                            __log.warn(`[RssEpisode][AI] Auto-retry failedEpisode[${row.id}] failed:`, err?.message ?? err);
+                        });
+                        existingEpisodes.unshift(aiResult.episode);
+                    } else {
+                        __log.warn(`[RssEpisode][AI] Skip auto-retry failedEpisode[${row.id}]: episode[${aiResult.episode}] already exists.`);
+                    }
+                }
+            } else {
+                await rssEpisodeRep.updateFailedAiResult(row.id, null, EPISODE_FAILED_AI_STATUS.UNRESOLVABLE);
+                unresolvable++;
+                __log.debug(`[RssEpisode][AI] Marked failedEpisode[${row.id}] as unresolvable: ${simpleFileName}`);
+            }
+        } catch (err) {
+            if (signal?.aborted || err?.name === 'AbortError') {
+                __log.warn('[RssEpisode][AI] Failed episode backfill interrupted during model request.');
+                break;
+            }
+            // 超时或服务不可达时不标记 UNRESOLVABLE，留待下轮重试
+            skipped++;
+            __log.warn(`[RssEpisode][AI] Backfill failedEpisode[${row.id}] skipped due to error:`, err?.message ?? err);
+        }
+    }
+
+    __log.info(`[RssEpisode][AI] Failed episode backfill complete. Processed: ${processed}, Resolved: ${resolved}, Extra/Ignored: ${ignored}, Unresolvable: ${unresolvable}, Skipped: ${skipped}.`);
+    return { processed, resolved, ignored, unresolvable, skipped };
 }

@@ -177,18 +177,18 @@ curl -k -s -m 5 -X POST "${API_HOST}/anime/rss/task/notifyComplete" \
 
 > 线上 `rss_result` 未命中仅占 `1.61%`、`rss_episode_failed` 触发频次极低，非常适合作为异步兜底补位。
 
-- [ ] **配置调整**：
+- [x] **配置调整**：
   - `k3s-deployments/node-server/extra-config.yaml`：
     - 补齐 `down-stream.qwen.baseURL: http://qwen-service.llama.svc.cluster.local`；
     - 修正第 8 条正则外层未转义括号：`.*?\[S0?[1-9]E([0-9]{1,4}(\.5)?)(v[0-3])?\].*`；
     - 新增回填任务热更新开关与参数（`schedule.episodeBackfill`、`rss.episodeBackfill.batchSize` / `timeout`）。
   - `resource/application-dev.yaml`：将新增回填任务的 `enable` 默认设为 `false`。
   - `k3s-deployments/llama-qwen/deployment.yaml`：保持 `-c 4096`、`-np 2`、`--sleep-idle-seconds 300` 不变；按节点内存余量可选将 `requests.memory` 从 `1Gi` 调至 `2Gi`。
-- [ ] **Qwen 调用参数覆盖**（不要直接复用 `QWEN_DEFAULT_CONFIG` 的惩罚项）：
+- [x] **Qwen 调用参数覆盖**（不要直接复用 `QWEN_DEFAULT_CONFIG` 的惩罚项）：
   - `temperature: 0`、`max_tokens: 64`、`repeat_penalty: 1.0`、`frequency_penalty: 0`、`timeout: 30000`；
   - 开启 `llama.cpp` 原生 `response_format`（`json_schema` / GBNF 语法约束），保证 100% 合法 JSON 输出；
   - 后台任务**严格串行（并发 1）**，连续吃满单 slot 前缀缓存（实测首条 ~12s、后续 ~2.4s），留 1 个 slot 给在线翻译/语种检测。
-- [ ] **两条异步兜底场景**：
+- [x] **两条异步兜底场景**：
   1. **`rss_result` 集数回填任务**（`episodeBackfillSchedule.js`，如每 2~4 小时错峰执行，`abortable: true`）：扫描 `episode = '-'` 且未标记已尝试的记录，白名单校验通过后回填 `episode` 与 `sort` 并触发完结校验；剧场版/无集号记录打“已尝试标记”防止重复唤醒模型。
   2. **`rss_episode_failed` 智能辅助修复**：对 `status = PENDING`、`reason = RESOLVE_FAILED`、`ai_status = 0` 的记录，带上该订阅最近已入库集数作为上下文（避免 `[01_49]` 类双集号歧义）调用 Qwen2.5-3B：
      - 识别为 `NCOP`/`NCED`/`PV`/`CM`/`Menu`：建议标记 `IGNORED`；

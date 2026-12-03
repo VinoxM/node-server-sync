@@ -220,7 +220,7 @@ function pushToRssSubscription(rssSubsArr) {
  * @param {number[]} toUpdateIds - 待检查的订阅 ID 列表
  * @returns {Promise<void>}
  */
-async function updateSubscribesFin(toUpdateIds) {
+export async function updateSubscribesFin(toUpdateIds) {
     const { rows, data: subjects } = await rssSubscribeRep.selectSubjectTotalEpisodesBySubsIds(toUpdateIds);
     if (rows === 0) return;
     const toUpdateFinIds = [];

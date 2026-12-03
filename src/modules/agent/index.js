@@ -25,5 +25,7 @@ export {
     tryDetectLanguage,
     translateWithQwen,
     streamTranslateWithQwen,
-    printStreamTranslateWithQwen
+    printStreamTranslateWithQwen,
+    extractRssResultEpisodeWithQwen,
+    extractEpisodeFileWithQwen
 } from './service/qwenAgentService.js';

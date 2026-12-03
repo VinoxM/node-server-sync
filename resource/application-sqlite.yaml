@@ -52,9 +52,11 @@ sqlite:
             `tracker` varchar(5000),
             `episode` varchar(10) DEFAULT NULL,
             `sort` integer NOT NULL DEFAULT 0,
+            `ai_status` integer NOT NULL DEFAULT 0,
             CONSTRAINT `idx_pid_title` UNIQUE (`pid`, `title`)
           );
           CREATE INDEX idx_rss_result_pid_hide ON rss_result(pid, hide, pub_date, sort, episode);
+          CREATE INDEX idx_rss_result_ep_ai ON rss_result(episode, ai_status);
       - tableName: rss_tracker
         DDL: |
           CREATE TABLE rss_tracker (

@@ -153,5 +153,45 @@ export default {
     selectRssResultsByPidWithLimit: (pid, limit) => {
         const sql = `SELECT id, pid, title, torrent, pub_date,tracker,episode,hide,sort FROM rss_result WHERE pid=? ORDER BY id DESC LIMIT ?`;
         return __sqliteDB.selectAll(sql, [pid, limit], null, dbName);
+    },
+
+    /**
+     * 查询待执行本地小模型集数兜底的 RSS 结果记录（episode 为空或 '-' 且 ai_status = 0、未隐藏）
+     * @param {number} [limit=20] - 单批上限
+     * @returns {Promise<QueryResult<{ id: number, pid: number, title: string, episode: string, sort: number, aiStatus: number }>>}
+     */
+    selectPendingAiUnresolved: (limit = 20) => {
+        const sql = "SELECT id, pid, title, episode, sort, ai_status FROM rss_result " +
+            "WHERE (episode = '-' OR episode IS NULL OR episode = '') AND ai_status = 0 AND hide = 0 " +
+            "ORDER BY id DESC LIMIT ?";
+        return __sqliteDB.selectAll(sql, [limit], null, dbName);
+    },
+
+    /**
+     * 查询指定订阅下最近已成功识别的集数样本（用于推断补零宽度）
+     * @param {number} pid - 订阅 ID
+     * @param {number} [limit=10] - 样本条数
+     * @returns {Promise<QueryResult<{ episode: string }>>}
+     */
+    selectRecentEpisodesByPid: (pid, limit = 10) => {
+        const sql = "SELECT episode FROM rss_result " +
+            "WHERE pid = ? AND episode IS NOT NULL AND episode != '-' AND episode != '' " +
+            "ORDER BY id DESC LIMIT ?";
+        return __sqliteDB.selectAll(sql, [pid, limit], null, dbName);
+    },
+
+    /**
+     * 回填本地小模型对 RSS 结果的集数解析结果与防重标记
+     * @param {number} id - 结果 ID
+     * @param {{ episode?: string|null, sort?: number|null, aiStatus: number }} payload
+     * @returns {Promise<ExecResult>}
+     */
+    updateAiEpisodeResult: (id, payload) => {
+        if (__isNotBlank(payload.episode)) {
+            const sql = 'UPDATE rss_result SET episode = ?, sort = ?, ai_status = ? WHERE id = ?';
+            return __sqliteDB.update(sql, [String(payload.episode), payload.sort ?? 0, payload.aiStatus, id], null, dbName);
+        }
+        const sql = 'UPDATE rss_result SET ai_status = ? WHERE id = ?';
+        return __sqliteDB.update(sql, [payload.aiStatus, id], null, dbName);
     }
 };
