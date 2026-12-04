@@ -19,7 +19,8 @@ export const NEED_AUTH_CLIENT = {
     API_POST: 'client-api-post',
     MAGIC_BOOK: 'magic-book-desktop',
     MAGIC_BOOK_PWA: 'magic-book-pwa',
-    MAGIC_BOOK_ANDROID: 'magic-book-android'
+    MAGIC_BOOK_ANDROID: 'magic-book-android',
+    MAGIC_BOOK_VSCODE: 'magic-book-vscode'
 }
 
 function generateSingleNeedAuth(client) {
@@ -34,14 +35,15 @@ function generateSingleNeedAuth(client) {
 export const needAuthSingleClient = Object.fromEntries(Object.keys(NEED_AUTH_CLIENT).map(client => ([client, generateSingleNeedAuth(NEED_AUTH_CLIENT[client])])))
 
 /**
- * Magic Book 全端客户端白名单（桌面端 + PWA + Android）
+ * Magic Book 全端客户端白名单（桌面端 + PWA + Android + VS Code）
  * @readonly
  * @type {ReadonlyArray<string>}
  */
 export const MAGIC_BOOK_ALL_CLIENTS = Object.freeze([
     NEED_AUTH_CLIENT.MAGIC_BOOK,
     NEED_AUTH_CLIENT.MAGIC_BOOK_PWA,
-    NEED_AUTH_CLIENT.MAGIC_BOOK_ANDROID
+    NEED_AUTH_CLIENT.MAGIC_BOOK_ANDROID,
+    NEED_AUTH_CLIENT.MAGIC_BOOK_VSCODE
 ])
 
 /**
