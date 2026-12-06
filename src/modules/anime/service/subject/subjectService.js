@@ -54,8 +54,8 @@ function handleSubjectViewForEdit(subject) {
     if (!subject) return subject;
     const subjectView = handleSubjectView(subject);
     const { nameAlias, staff, characters, metaTags, startTime, ...rest } = subjectView;
-
-    const date = __isBlank(startTime) ? new Date(subject.season + '-01') : new Date(startTime);
+    const startTime_ = startTime || rest.airDate;
+    const date = __isBlank(startTime_) ? new Date(subject.season + '-01') : new Date(startTime_);
     const startDate = `${date.getFullYear()}${(date.getMonth() + 1 + '').padStart(2, '0')}${(date.getDate() + '').padStart(2, '0')}`;
     let hours = date.getHours();
     if (hours >= 0 && hours < 6) {
