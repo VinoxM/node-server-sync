@@ -518,4 +518,4 @@ export default defineMcpModule({
   - [x] 验证 `Resources` 与 `Prompts` 注册调用及未知异常脱敏兜底（不泄露原始 `Error.message`）；
   - [x] 验证 `apiTokenService` 的通用 `implies` 展开与 `allowedClients` 签发拦截。
 - [x] **4.3** 适配并运行既有 [`test/magicBookTodoMcp.test.js`](../test/magicBookTodoMcp.test.js)，确认 `/mcp/todo` 独立端点、`/mcp` 聚合网关与 PAT 全链路 100% 回归通过。
-- [ ] **4.4** 启动本地 `node-server` 并使用标准 MCP 客户端分别连接 `/mcp/todo` 与 `/mcp` 聚合网关实测联调（待联调）。
+- [x] **4.4** 启动本地 `node-server` 并使用标准 MCP 客户端分别连接 `/mcp/todo` 与 `/mcp` 聚合网关实测联调（已通过 Antigravity MCP 客户端实测验证 `/mcp/todo` 的 `list_tabs` 与 `/mcp` 聚合网关的 `todo_list_tabs`）。
