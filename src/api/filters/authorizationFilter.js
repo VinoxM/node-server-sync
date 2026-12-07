@@ -1,4 +1,7 @@
 import { API_FILTER_ORDER } from "#constants/filterOrderConst.js";
+import { CLIENT_REQUIRED_PERMISSIONS } from "#modules/account/constants/permissionConst.js";
+import { hasAllPermissions, hasAnyRole } from "#modules/account/utils/rbacUtil.js";
+import { resolveUserAccess } from "#modules/account/service/rbacService.js";
 import { decodeAuthorization } from "#modules/authorization/authorizationService.js";
 import { defineFilter } from "#utils/defineUtil.js";
 
@@ -15,10 +18,13 @@ const createAuthRequestContext = (req) => Object.freeze({
 });
 
 /**
- * 用户鉴权过滤器
+ * 用户鉴权与 RBAC 权限过滤器
  * 优先级: -79
- * 作用: 当路由配置了 needAuth 时，按需执行前置条件断言 (when)、解析 Bearer Token 校验客户端白名单，
- * 并可选执行后置权限校验 (verify)，校验通过后注入 `req.userInfo`
+ * 作用:
+ * 1. 按需执行前置条件断言 (when) 与 Token/客户端白名单校验 (401)；
+ * 2. 实时回填用户角色与展开后的有效权限 (`req.userInfo.roles` / `req.userInfo.permissions`)，兼容老 JWT；
+ * 3. 强制校验客户端基线权限 (`CLIENT_REQUIRED_PERMISSIONS`)、路由细粒度 `permissions` 与可选 `roles` (403)；
+ * 4. 可选执行后置自定义权限校验 (verify)。
  */
 export default defineFilter({
     order: API_FILTER_ORDER.AUTHORIZATION,
@@ -28,10 +34,15 @@ export default defineFilter({
             const needAuthBooleanFlag = typeof needAuth === 'boolean' && needAuth;
             const needAuthObjectFlag = typeof needAuth === 'object';
             const hasClientsLimit = needAuthObjectFlag && __isNotEmptyArray(needAuth.clients);
+            const hasPermissionsLimit = needAuthObjectFlag && (
+                (typeof needAuth.permissions === 'string' && __isNotBlank(needAuth.permissions))
+                || __isNotEmptyArray(needAuth.permissions)
+            );
+            const hasRolesLimit = needAuthObjectFlag && __isNotEmptyArray(needAuth.roles);
             const hasWhen = needAuthObjectFlag && __isFunction(needAuth.when);
             const hasVerify = needAuthObjectFlag && __isFunction(needAuth.verify);
 
-            if (needAuthBooleanFlag || hasClientsLimit || hasWhen || hasVerify) {
+            if (needAuthBooleanFlag || hasClientsLimit || hasPermissionsLimit || hasRolesLimit || hasWhen || hasVerify) {
                 const authReqCtx = (hasWhen || hasVerify) ? createAuthRequestContext(req) : null;
                 if (hasWhen && !needAuth.when(authReqCtx)) {
                     return resolve({ req, res, config });
@@ -42,15 +53,44 @@ export default defineFilter({
                 if (hasClientsLimit && !needAuth.clients.includes(userInfo.clientId)) {
                     __throwMessage('Permission denied.', -401, 401);
                 }
+
+                // 实时加载用户当前角色与有效权限，兼容升级前不含 roles 的存量 JWT 并在降权后立即生效
+                const access = await resolveUserAccess(userInfo.id);
+                const enrichedUserInfo = {
+                    ...userInfo,
+                    roles: access.roles,
+                    permissions: access.permissions
+                };
+
+                // 1. 特权客户端基线权限校验（自动保护全部 MANAGE 后台路由）
+                const clientBaselinePerms = CLIENT_REQUIRED_PERMISSIONS[enrichedUserInfo.clientId];
+                if (clientBaselinePerms && !hasAllPermissions(access.permissions, clientBaselinePerms)) {
+                    __throwMessage('Forbidden: insufficient permissions.', -403, 403);
+                }
+
+                // 2. 路由显式声明的细粒度权限点校验
+                if (hasPermissionsLimit && !hasAllPermissions(access.permissions, needAuth.permissions)) {
+                    __throwMessage('Forbidden: insufficient permissions.', -403, 403);
+                }
+
+                // 3. 路由可选角色白名单语法糖校验
+                if (hasRolesLimit && !hasAnyRole(access.roles, needAuth.roles)) {
+                    __throwMessage('Forbidden: insufficient role.', -403, 403);
+                }
+
                 if (hasVerify) {
                     const verifyCtx = Object.freeze({
                         ...authReqCtx,
-                        userInfo: Object.freeze({ ...userInfo })
+                        userInfo: Object.freeze({
+                            ...enrichedUserInfo,
+                            roles: Object.freeze([...access.roles]),
+                            permissions: Object.freeze([...access.permissions])
+                        })
                     });
                     const passed = await needAuth.verify(verifyCtx);
                     passed || __throwMessage('Permission denied.', -401, 401);
                 }
-                req.userInfo = userInfo;
+                req.userInfo = enrichedUserInfo;
             }
         }
         resolve({ req, res, config });

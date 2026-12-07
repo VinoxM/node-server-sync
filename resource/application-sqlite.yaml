@@ -229,6 +229,15 @@ sqlite:
             CONSTRAINT `idx_user_api_tokens_hash` UNIQUE (`token_hash`)
           );
           CREATE INDEX `idx_user_api_tokens_uid` ON user_api_tokens(`uid`, `is_revoked`, `create_time`);
+      - tableName: user_roles
+        DDL: |
+          CREATE TABLE user_roles (
+            `uid` INTEGER NOT NULL,
+            `role` VARCHAR(32) NOT NULL,
+            `create_time` DATETIME NOT NULL,
+            PRIMARY KEY (`uid`, `role`)
+          );
+          CREATE INDEX `idx_user_roles_role` ON user_roles(`role`, `uid`);
     media:
       - tableName: options
         DDL: |

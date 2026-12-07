@@ -17,8 +17,10 @@ export interface McpAuthContext {
   tokenPrefix: string;
   /** 标准化的调用端设备标识，默认 `mcp:${tokenPrefix || 'agent'}` */
   deviceId: string;
-  /** 授予的权限 Scope 列表 */
+  /** 授予的实时有效权限 Scope 列表（已与用户当前角色权限取交集） */
   scopes: string[];
+  /** 绑定用户当前持有的角色列表 */
+  roles?: string[];
   /** 调用来源真实 IP */
   clientIp: string;
   /** 原始扩展元数据（供 OAuth/自定义策略透传） */
@@ -31,6 +33,7 @@ export interface McpAuthContext {
 export interface McpToolContext {
   readonly auth: Readonly<McpAuthContext>;
   readonly uid: number | null;
+  readonly roles: ReadonlyArray<string>;
   readonly deviceId: string;
   readonly clientIp: string;
   readonly moduleName: string;
@@ -98,6 +101,8 @@ export interface McpPromptDefinition {
 export interface McpAuthConfig {
   /** 允许的内置策略列表，默认 ['pat']（预留 'oauth'） */
   strategies?: Array<'pat' | 'oauth'>;
+  /** 模块级所需权限点（单字符串或数组，AND 语义；不满足时独立端点返回 403，聚合网关自动隐藏） */
+  requiredPermissions?: string | string[];
   /** 自定义鉴权函数（优先级高于内置策略，返回 McpAuthContext 或 null） */
   authenticate?: (req: ApiRequest) => McpAuthContext | null | Promise<McpAuthContext | null>;
   /** 鉴权通过后的模块级二次准入校验（如限定特定 uid/条件） */
@@ -134,6 +139,8 @@ export interface McpModuleConfig {
   hideUnauthorized?: boolean;
   /** 鉴权配置，默认 `{ strategies: ['pat'] }` */
   auth?: McpAuthConfig;
+  /** 模块级所需权限点快捷声明（单字符串或数组，AND 语义；不满足时独立端点返回 403，聚合网关自动隐藏） */
+  requiredPermissions?: string | string[];
   /** 路由级网络白名单（直接透传到 ApiRouteConfig，并在聚合网关中二次校验） */
   allowCIDR?: string[];
   allowHosts?: string[];

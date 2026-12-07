@@ -3,6 +3,7 @@ import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
 import { MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
 import apiTokenService from '#modules/account/service/apiTokenService.js';
+import { resolveUserAccess } from '#modules/account/service/rbacService.js';
 
 const { POST } = apiMethodConst;
 const needAuth = Object.freeze({
@@ -29,20 +30,25 @@ export default defineRoutes({
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             const clientId = req.userInfo?.clientId;
-            return apiTokenService.createApiToken(uid, req.body, { clientId });
+            const permissions = Array.isArray(req.userInfo?.permissions) ? req.userInfo.permissions : null;
+            return apiTokenService.createApiToken(uid, req.body, { clientId, permissions });
         }
     },
 
     /**
-     * 查询当前登录客户端允许签发的 PAT Scope 元数据列表
+     * 查询当前登录客户端与当前用户有权签发的 PAT Scope 元数据列表
      */
     '/scopes': {
         method: POST,
         needAuth,
         needSecret,
         callback: async (/** @type {ApiRequest} */ req) => {
+            const uid = req.userInfo?.id;
             const clientId = req.userInfo?.clientId;
-            return apiTokenService.listAvailableScopes(clientId);
+            const permissions = Array.isArray(req.userInfo?.permissions)
+                ? req.userInfo.permissions
+                : (uid ? (await resolveUserAccess(uid)).permissions : null);
+            return apiTokenService.listAvailableScopes({ clientId, permissions });
         }
     },
 

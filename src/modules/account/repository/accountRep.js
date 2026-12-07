@@ -65,5 +65,40 @@ export default {
         const sql = 'UPDATE auth_user SET password = ?, update_time = ? WHERE uname = ?';
         const params = [password, new Date(), uname];
         return __sqliteDB.update(sql, params, null, dbName).then(res => res.rows);
+    },
+
+    /**
+     * 按主键 ID 查询脱敏用户基础信息
+     * @param {number} uid
+     * @returns {Promise<{ id: number, uname: string, createTime: string, updateTime: string }|null>}
+     */
+    selectById: (uid) => {
+        const sql = `SELECT id, uname, create_time AS createTime, update_time AS updateTime FROM auth_user WHERE id = ?`;
+        return __sqliteDB.selectOne(sql, [uid], null, dbName);
+    },
+
+    /**
+     * 按用户名批量查询用户 ID（用于启动期 bootstrapAccountRoles）
+     * @param {string[]} unames
+     * @returns {Promise<Array<{ id: number, uname: string }>>}
+     */
+    selectIdsByUnames: async (unames) => {
+        if (!Array.isArray(unames) || unames.length === 0) {
+            return [];
+        }
+        const placeholders = unames.map(() => '?').join(', ');
+        const sql = `SELECT id, uname FROM auth_user WHERE uname IN (${placeholders})`;
+        const res = await __sqliteDB.selectAll(sql, unames, null, dbName);
+        return res?.data || [];
+    },
+
+    /**
+     * 查询全部用户脱敏列表（绝不返回密码字段）
+     * @returns {Promise<Array<{ id: number, uname: string, createTime: string, updateTime: string }>>}
+     */
+    selectAllSafe: async () => {
+        const sql = `SELECT id, uname, create_time AS createTime, update_time AS updateTime FROM auth_user ORDER BY id ASC`;
+        const res = await __sqliteDB.selectAll(sql, [], null, dbName);
+        return res?.data || [];
     }
 };

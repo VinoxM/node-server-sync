@@ -8,6 +8,12 @@ import {
     API_TOKEN_SCOPE_MAP,
     DEFAULT_API_TOKEN_SCOPES
 } from '../constants/apiTokenConst.js';
+import {
+    expandImpliedPermissions,
+    hasAllPermissions,
+    intersectScopesWithPermissions
+} from '../utils/rbacUtil.js';
+import { resolveUserAccess } from './rbacService.js';
 
 /** 校验短缓存: tokenHash -> { record, expiresAt } */
 const verifyCache = new Map();
@@ -45,39 +51,6 @@ const formatTokenMeta = (row) => ({
 });
 
 /**
- * 展开 Scope 隐含前置权限依赖（BFS 防环，保持先依赖后自身的稳定顺序）
- * @param {Array<string>} scopes
- * @returns {Array<string>}
- */
-function expandImpliedScopes(scopes) {
-    const resolved = [];
-    const seen = new Set();
-
-    const visit = (scope, visiting = new Set()) => {
-        if (seen.has(scope) || visiting.has(scope)) {
-            return;
-        }
-        visiting.add(scope);
-        const def = API_TOKEN_SCOPE_MAP[scope];
-        if (def && Array.isArray(def.implies)) {
-            for (const dep of def.implies) {
-                visit(dep, visiting);
-            }
-        }
-        visiting.delete(scope);
-        if (!seen.has(scope)) {
-            seen.add(scope);
-            resolved.push(scope);
-        }
-    };
-
-    for (const scope of scopes) {
-        visit(scope);
-    }
-    return resolved;
-}
-
-/**
  * 校验客户端是否有权签发目标 Scope
  * @param {string} scope
  * @param {string|null|undefined} clientId
@@ -93,17 +66,35 @@ function isScopeAllowedForClient(scope, clientId) {
 }
 
 /**
- * 归一化并校验 scopes 入参（支持按注册表展开 implies 及按 clientId 校验签发权限）
+ * 校验当前用户是否同时满足客户端白名单与自身 RBAC 权限约束
+ * @param {string} scope
+ * @param {{ clientId?: string, userPermissions?: string[]|null }} context
+ * @returns {boolean}
+ */
+function isScopeIssuableInContext(scope, { clientId, userPermissions }) {
+    if (!isScopeAllowedForClient(scope, clientId)) {
+        return false;
+    }
+    if (Array.isArray(userPermissions)) {
+        return hasAllPermissions(userPermissions, scope);
+    }
+    return true;
+}
+
+/**
+ * 归一化并校验 scopes 入参（支持展开 implies、按 clientId 校验客户端白名单、按 userPermissions 校验用户自身权限边界）
  * @param {Array<string>} rawScopes
- * @param {{ clientId?: string }} [options={}]
+ * @param {{ clientId?: string, userPermissions?: string[]|null }} [options={}]
  * @returns {Array<string>}
  */
-function normalizeScopes(rawScopes, { clientId } = {}) {
+function normalizeScopes(rawScopes, { clientId, userPermissions = null } = {}) {
     let requested;
     if (!Array.isArray(rawScopes) || rawScopes.length === 0) {
-        requested = DEFAULT_API_TOKEN_SCOPES.filter((scope) => isScopeAllowedForClient(scope, clientId));
+        requested = DEFAULT_API_TOKEN_SCOPES.filter((scope) =>
+            isScopeIssuableInContext(scope, { clientId, userPermissions })
+        );
         if (requested.length === 0) {
-            __throwMessage('No default scope is available for current client.', -1, 403);
+            __throwMessage('No default scope is available for current client or user.', -1, 403);
         }
     } else {
         requested = Array.from(new Set(rawScopes.map((s) => String(s || '').trim()).filter(Boolean)));
@@ -117,25 +108,42 @@ function normalizeScopes(rawScopes, { clientId } = {}) {
             if (!isScopeAllowedForClient(scope, clientId)) {
                 __throwMessage(`Current client is not permitted to issue scope: ${scope}`, -1, 403);
             }
+            if (Array.isArray(userPermissions) && !hasAllPermissions(userPermissions, scope)) {
+                __throwMessage(`Current user lacks permission to issue scope: ${scope}`, -1, 403);
+            }
         }
     }
 
-    const expanded = expandImpliedScopes(requested);
+    // 仅保留属于 PAT 白名单的隐含依赖权限
+    const expanded = expandImpliedPermissions(requested).filter((scope) =>
+        ALLOWED_API_TOKEN_SCOPES.includes(scope)
+    );
     for (const scope of expanded) {
         if (!isScopeAllowedForClient(scope, clientId)) {
             __throwMessage(`Current client is not permitted to issue implied scope: ${scope}`, -1, 403);
+        }
+        if (Array.isArray(userPermissions) && !hasAllPermissions(userPermissions, scope)) {
+            __throwMessage(`Current user lacks permission to issue implied scope: ${scope}`, -1, 403);
         }
     }
     return expanded;
 }
 
 /**
- * 列出当前客户端允许签发的 PAT Scope 元数据列表
- * @param {string} [clientId]
+ * 列出当前客户端与当前用户有权签发的 PAT Scope 元数据列表
+ * 兼容旧签名 listAvailableScopes(clientId) 与新签名 listAvailableScopes({ clientId, permissions })
+ * @param {string | { clientId?: string, permissions?: string[]|null }} [clientOrOptions]
  */
-export function listAvailableScopes(clientId) {
+export function listAvailableScopes(clientOrOptions) {
+    const clientId = typeof clientOrOptions === 'string'
+        ? clientOrOptions
+        : clientOrOptions?.clientId;
+    const userPermissions = typeof clientOrOptions === 'object' && clientOrOptions !== null
+        ? clientOrOptions.permissions ?? null
+        : null;
+
     const scopes = API_TOKEN_SCOPE_DEFINITIONS
-        .filter((def) => isScopeAllowedForClient(def.scope, clientId))
+        .filter((def) => isScopeIssuableInContext(def.scope, { clientId, userPermissions }))
         .map((def) => ({
             scope: def.scope,
             group: def.group,
@@ -155,10 +163,24 @@ export function clearApiTokenCache() {
 }
 
 /**
+ * 立即失效指定用户的全部 PAT 内存校验缓存（用于用户角色降权后即时回收权限）
+ * @param {number} uid
+ */
+export function invalidateApiTokenCacheByUid(uid) {
+    const targetUid = Number(uid);
+    if (!Number.isFinite(targetUid)) return;
+    for (const [hash, entry] of verifyCache.entries()) {
+        if (Number(entry?.record?.uid) === targetUid) {
+            verifyCache.delete(hash);
+        }
+    }
+}
+
+/**
  * 为当前登录用户签发一条新的个人访问令牌（仅本次返回明文 token）
  * @param {number} uid
  * @param {{ name?: string, scopes?: Array<string>, expire_days?: number|null, expireDays?: number|null }} [payload={}]
- * @param {{ clientId?: string }} [options={}]
+ * @param {{ clientId?: string, permissions?: string[]|null }} [options={}]
  */
 export async function createApiToken(uid, payload = {}, options = {}) {
     const cleanName = String(payload?.name ?? '').trim();
@@ -169,7 +191,21 @@ export async function createApiToken(uid, payload = {}, options = {}) {
         __throwMessage(`Token name exceeds ${API_TOKEN_CONFIG.MAX_NAME_LENGTH} characters.`, -1, 400);
     }
 
-    const scopes = normalizeScopes(payload?.scopes, { clientId: options?.clientId });
+    let userPermissions = Array.isArray(options?.permissions) ? options.permissions : null;
+    if (userPermissions === null && Number.isFinite(Number(uid)) && Number(uid) > 0) {
+        try {
+            const access = await resolveUserAccess(uid);
+            userPermissions = access.permissions;
+        } catch (err) {
+            // 仅在极端无数据库环境下容错，正常环境必然成功
+            __log?.warn?.('[ApiToken] resolveUserAccess failed during token creation:', err?.message || err);
+        }
+    }
+
+    const scopes = normalizeScopes(payload?.scopes, {
+        clientId: options?.clientId,
+        userPermissions
+    });
 
     const rawExpireDays = payload?.expire_days !== undefined ? payload.expire_days : payload?.expireDays;
     let expireTime = null;
@@ -259,10 +295,10 @@ export async function revokeApiToken(uid, id) {
 }
 
 /**
- * 校验 PAT 原始令牌并解析绑定用户与权限范围
+ * 校验 PAT 原始令牌并解析绑定用户、角色与实时有效权限范围 (`token.scopes ∩ user.effectivePermissions`)
  * @param {string} rawToken
  * @param {string} [clientIp='']
- * @returns {Promise<{ id: string, uid: number, name: string, tokenPrefix: string, scopes: string[] } | null>}
+ * @returns {Promise<{ id: string, uid: number, name: string, tokenPrefix: string, roles: string[], scopes: string[] } | null>}
  */
 export async function verifyApiToken(rawToken, clientIp = '') {
     if (typeof rawToken !== 'string' || !rawToken.startsWith(API_TOKEN_PREFIX) || rawToken.length < 24) {
@@ -303,6 +339,10 @@ export async function verifyApiToken(rawToken, clientIp = '') {
         return null;
     }
 
+    // 与用户当前最新角色权限取交集：用户被降权后，存量 PAT 自动裁切已失去的权限
+    const access = await resolveUserAccess(record.uid);
+    const effectiveScopes = intersectScopesWithPermissions(record.scopes, access.permissions);
+
     // 异步节流回写 last_used_time 与来源 IP，不阻塞主请求
     const lastTouched = lastTouchedMap.get(record.id) || 0;
     if (now - lastTouched >= API_TOKEN_CONFIG.TOUCH_THROTTLE_MS) {
@@ -317,7 +357,8 @@ export async function verifyApiToken(rawToken, clientIp = '') {
         uid: record.uid,
         name: record.name,
         tokenPrefix: record.tokenPrefix,
-        scopes: record.scopes
+        roles: access.roles,
+        scopes: effectiveScopes
     };
 }
 
@@ -327,5 +368,6 @@ export default {
     listAvailableScopes,
     revokeApiToken,
     verifyApiToken,
-    clearApiTokenCache
+    clearApiTokenCache,
+    invalidateApiTokenCacheByUid
 };

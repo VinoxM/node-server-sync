@@ -8,6 +8,10 @@ export interface UserInfo {
   uname?: string;
   /** 客户端应用标识 ID */
   clientId: string;
+  /** 用户持有的角色列表（由 authorizationFilter 实时回填） */
+  roles?: string[];
+  /** 用户展开后的有效权限点列表（由 authorizationFilter 实时回填） */
+  permissions?: string[];
   [key: string]: any;
 }
 

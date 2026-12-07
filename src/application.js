@@ -11,11 +11,13 @@ import { tokenBucket } from './core/instance/tokenBucket.js';
 import { initializeMinioClient } from './core/instance/minioClient.js';
 import { initializeMinioRetry } from './modules/media/service/minio/mediaMinioRetryStore.js';
 import { doMigrations } from './modules/migrations/migrationsService.js';
+import { bootstrapAccountRoles } from './modules/account/service/accountService.js';
 
 const rootPath = join(import.meta.dirname, "../");
 
 async function start() {
     await doMigrations();
+    await bootstrapAccountRoles();
     initializeAuthTokenStore();
     await initializeMinioRetry();
     await startServer();

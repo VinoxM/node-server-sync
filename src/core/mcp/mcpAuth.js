@@ -1,5 +1,6 @@
 import { getRequestRealIp } from '#utils/requestUtil.js';
 import { API_TOKEN_PREFIX } from '#modules/account/constants/apiTokenConst.js';
+import { hasAllPermissions } from '#modules/account/utils/rbacUtil.js';
 import apiTokenService from '#modules/account/service/apiTokenService.js';
 
 /**
@@ -37,6 +38,7 @@ function normalizeAuthContext(rawCtx, defaultStrategy, clientIp) {
         tokenPrefix,
         deviceId: rawCtx.deviceId || `mcp:${tokenPrefix || 'agent'}`,
         scopes: Array.isArray(rawCtx.scopes) ? [...rawCtx.scopes] : [],
+        roles: Array.isArray(rawCtx.roles) ? [...rawCtx.roles] : [],
         clientIp: rawCtx.clientIp || clientIp,
         ...(rawCtx.extra ? { extra: rawCtx.extra } : {})
     };
@@ -58,6 +60,7 @@ const authStrategies = new Map([
             uid: verified.uid,
             name: verified.name,
             tokenPrefix: verified.tokenPrefix,
+            roles: verified.roles,
             scopes: verified.scopes
         }, 'pat', clientIp);
     }],
@@ -116,6 +119,13 @@ export async function authenticateMcpRequest(req, authConfig = {}) {
         return {
             status: 'unauthorized',
             message: 'Unauthorized: invalid or missing MCP bearer token.'
+        };
+    }
+
+    if (authConfig?.requiredPermissions && !hasAllPermissions(authCtx.scopes, authConfig.requiredPermissions)) {
+        return {
+            status: 'forbidden',
+            message: 'Forbidden: current token lacks required permission(s) for this MCP module.'
         };
     }
 

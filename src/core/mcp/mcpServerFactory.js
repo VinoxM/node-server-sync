@@ -85,9 +85,15 @@ export function resolveGatewayItemName(moduleConfig, item, separator = '_') {
  * @returns {McpToolContext}
  */
 function buildToolContext(authCtx, moduleName, isGateway, req) {
+    const roles = Object.freeze([...(authCtx.roles || [])]);
     return Object.freeze({
-        auth: Object.freeze({ ...authCtx, scopes: Object.freeze([...(authCtx.scopes || [])]) }),
+        auth: Object.freeze({
+            ...authCtx,
+            roles,
+            scopes: Object.freeze([...(authCtx.scopes || [])])
+        }),
         uid: authCtx.uid ?? null,
+        roles,
         deviceId: authCtx.deviceId,
         clientIp: authCtx.clientIp,
         moduleName,

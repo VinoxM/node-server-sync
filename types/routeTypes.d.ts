@@ -33,6 +33,10 @@ export interface ApiAuthVerifyContext extends ApiAuthRequestContext {
 export interface ApiNeedAuthConfig {
   /** 允许访问的客户端 ID 白名单（省略或空数组时不限制客户端类型） */
   clients?: Array<string>;
+  /** 所需细粒度权限点（单字符串或数组，AND 语义；同时叠加 CLIENT_REQUIRED_PERMISSIONS 基线约束） */
+  permissions?: string | Array<string>;
+  /** 可选角色白名单语法糖（满足任一角色即可） */
+  roles?: Array<string>;
   /** 鉴权前条件断言：返回 false 时跳过鉴权，缺省默认执行鉴权 */
   when?: (ctx: ApiAuthRequestContext) => boolean;
   /** 鉴权后权限校验（可选）：返回 false 时拒绝并返回 401 */

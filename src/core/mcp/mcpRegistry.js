@@ -1,5 +1,6 @@
 import { importFolderScripts } from '#utils/importUtil.js';
 import { checkRequestAccessRules } from '#utils/hostMatchUtil.js';
+import { hasAllPermissions, normalizePermissionRequirement } from '#modules/account/utils/rbacUtil.js';
 import {
     createGatewayMcpServer,
     createModuleMcpServer,
@@ -215,6 +216,14 @@ export async function isModuleEligibleForGateway(moduleConfig, authCtx, req) {
         return false;
     }
 
+    // 2.5 模块级权限点门禁校验：防止无权用户在聚合网关中看到受控运维模块
+    const requiredPerms = normalizePermissionRequirement(
+        moduleConfig.requiredPermissions ?? moduleConfig.auth?.requiredPermissions
+    );
+    if (requiredPerms.length > 0 && !hasAllPermissions(authCtx.scopes, requiredPerms)) {
+        return false;
+    }
+
     // 3. 模块级二次准入校验 accessGuard
     if (typeof moduleConfig.auth?.accessGuard === 'function') {
         try {
@@ -265,9 +274,15 @@ export function buildMcpApiMappings(gatewayOverrides = {}) {
         if (gatewayConfig.enable && routePath === gatewayConfig.path) {
             throw new Error(`[MCPRegistry] Module route "${routePath}" conflicts with gateway path "${gatewayConfig.path}".`);
         }
+        const moduleRequiredPerms = normalizePermissionRequirement(
+            mod.requiredPermissions ?? mod.auth?.requiredPermissions
+        );
+        const effectiveAuth = moduleRequiredPerms.length > 0
+            ? { ...(mod.auth || {}), requiredPermissions: moduleRequiredPerms }
+            : mod.auth;
         const handler = createMcpHttpHandler({
             realm: mod.realm,
-            auth: mod.auth,
+            auth: effectiveAuth,
             logTag: mod.endpoint,
             createServer: (authCtx, req) => createModuleMcpServer(mod, authCtx, req)
         });
