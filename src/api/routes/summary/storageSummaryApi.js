@@ -1,7 +1,6 @@
 import { defineRoutes } from '#utils/defineUtil.js';
-import { getLatestStorageSummary, storageSummaryDimensions } from "#modules/statistics/service/storageSummaryService.js";
+import { getLatestStorageSummaryWithClients, storageSummaryDimensions } from "#modules/statistics/service/storageSummaryService.js";
 import apiMethodConst from "#constants/apiMethodConst.js";
-import { getMinioClientMatchersSafely } from "#modules/media/service/mediaMinioService.js";
 import { allowLanCIDR as allowCIDR } from "#constants/allowHostsConst.js";
 import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
 
@@ -37,27 +36,6 @@ export default defineRoutes({
         ignoreAccessPrint: true,
         ignoreReturnPrint: true,
         needSecret,
-        callback: async () => {
-            const summary = await getLatestStorageSummary();
-            if (summary === null) return summary;
-            const dimensions = summary.dimensions || {};
-            const { bucketUsage } = dimensions;
-            const minioDefaultClientLabel = __env.get('minio.defaultLabel', 'default');
-            const minioClientMatchers = getMinioClientMatchersSafely();
-            if (minioClientMatchers !== null && bucketUsage) {
-                const minioClient = new Map();
-                Object.keys(bucketUsage).forEach(bucket => {
-                    const label = Object.keys(minioClientMatchers).find(label => {
-                        const matcher = minioClientMatchers[label]?.matcher;
-                        return matcher && new RegExp(matcher).test(`/${bucket}/`);
-                    }) ?? minioDefaultClientLabel;
-                    const minioBuckets = minioClient.get(label) ?? [];
-                    minioBuckets.push(bucket);
-                    minioClient.set(label, minioBuckets);
-                });
-                dimensions.minioClient = Object.fromEntries(minioClient.entries());
-            }
-            return summary;
-        }
+        callback: () => getLatestStorageSummaryWithClients()
     }
 });
