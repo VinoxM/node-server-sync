@@ -28,7 +28,21 @@ export default defineRoutes({
         preCheck: req => checkBodyKeysNotBlank(req, ['name']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
-            return apiTokenService.createApiToken(uid, req.body);
+            const clientId = req.userInfo?.clientId;
+            return apiTokenService.createApiToken(uid, req.body, { clientId });
+        }
+    },
+
+    /**
+     * 查询当前登录客户端允许签发的 PAT Scope 元数据列表
+     */
+    '/scopes': {
+        method: POST,
+        needAuth,
+        needSecret,
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const clientId = req.userInfo?.clientId;
+            return apiTokenService.listAvailableScopes(clientId);
         }
     },
 

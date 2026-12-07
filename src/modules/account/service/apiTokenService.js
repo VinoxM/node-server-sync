@@ -4,7 +4,9 @@ import {
     ALLOWED_API_TOKEN_SCOPES,
     API_TOKEN_CONFIG,
     API_TOKEN_PREFIX,
-    API_TOKEN_SCOPES
+    API_TOKEN_SCOPE_DEFINITIONS,
+    API_TOKEN_SCOPE_MAP,
+    DEFAULT_API_TOKEN_SCOPES
 } from '../constants/apiTokenConst.js';
 
 /** 校验短缓存: tokenHash -> { record, expiresAt } */
@@ -43,28 +45,105 @@ const formatTokenMeta = (row) => ({
 });
 
 /**
- * 归一化并校验 scopes 入参
- * @param {Array<string>} rawScopes
+ * 展开 Scope 隐含前置权限依赖（BFS 防环，保持先依赖后自身的稳定顺序）
+ * @param {Array<string>} scopes
  * @returns {Array<string>}
  */
-function normalizeScopes(rawScopes) {
+function expandImpliedScopes(scopes) {
+    const resolved = [];
+    const seen = new Set();
+
+    const visit = (scope, visiting = new Set()) => {
+        if (seen.has(scope) || visiting.has(scope)) {
+            return;
+        }
+        visiting.add(scope);
+        const def = API_TOKEN_SCOPE_MAP[scope];
+        if (def && Array.isArray(def.implies)) {
+            for (const dep of def.implies) {
+                visit(dep, visiting);
+            }
+        }
+        visiting.delete(scope);
+        if (!seen.has(scope)) {
+            seen.add(scope);
+            resolved.push(scope);
+        }
+    };
+
+    for (const scope of scopes) {
+        visit(scope);
+    }
+    return resolved;
+}
+
+/**
+ * 校验客户端是否有权签发目标 Scope
+ * @param {string} scope
+ * @param {string|null|undefined} clientId
+ * @returns {boolean}
+ */
+function isScopeAllowedForClient(scope, clientId) {
+    const def = API_TOKEN_SCOPE_MAP[scope];
+    if (!def) return false;
+    if (!clientId || !Array.isArray(def.allowedClients) || def.allowedClients.length === 0) {
+        return true;
+    }
+    return def.allowedClients.includes(clientId);
+}
+
+/**
+ * 归一化并校验 scopes 入参（支持按注册表展开 implies 及按 clientId 校验签发权限）
+ * @param {Array<string>} rawScopes
+ * @param {{ clientId?: string }} [options={}]
+ * @returns {Array<string>}
+ */
+function normalizeScopes(rawScopes, { clientId } = {}) {
+    let requested;
     if (!Array.isArray(rawScopes) || rawScopes.length === 0) {
-        return [API_TOKEN_SCOPES.TODO_READ, API_TOKEN_SCOPES.TODO_WRITE];
-    }
-    const deduped = Array.from(new Set(rawScopes.map((s) => String(s || '').trim()).filter(Boolean)));
-    if (deduped.length === 0) {
-        __throwMessage('At least one valid scope is required.', -1, 400);
-    }
-    for (const scope of deduped) {
-        if (!ALLOWED_API_TOKEN_SCOPES.includes(scope)) {
-            __throwMessage(`Unsupported scope: ${scope}`, -1, 400);
+        requested = DEFAULT_API_TOKEN_SCOPES.filter((scope) => isScopeAllowedForClient(scope, clientId));
+        if (requested.length === 0) {
+            __throwMessage('No default scope is available for current client.', -1, 403);
+        }
+    } else {
+        requested = Array.from(new Set(rawScopes.map((s) => String(s || '').trim()).filter(Boolean)));
+        if (requested.length === 0) {
+            __throwMessage('At least one valid scope is required.', -1, 400);
+        }
+        for (const scope of requested) {
+            if (!ALLOWED_API_TOKEN_SCOPES.includes(scope)) {
+                __throwMessage(`Unsupported scope: ${scope}`, -1, 400);
+            }
+            if (!isScopeAllowedForClient(scope, clientId)) {
+                __throwMessage(`Current client is not permitted to issue scope: ${scope}`, -1, 403);
+            }
         }
     }
-    // 拥有写权限时隐含允许读权限，避免 Agent 无法定位页签
-    if (deduped.includes(API_TOKEN_SCOPES.TODO_WRITE) && !deduped.includes(API_TOKEN_SCOPES.TODO_READ)) {
-        deduped.unshift(API_TOKEN_SCOPES.TODO_READ);
+
+    const expanded = expandImpliedScopes(requested);
+    for (const scope of expanded) {
+        if (!isScopeAllowedForClient(scope, clientId)) {
+            __throwMessage(`Current client is not permitted to issue implied scope: ${scope}`, -1, 403);
+        }
     }
-    return deduped;
+    return expanded;
+}
+
+/**
+ * 列出当前客户端允许签发的 PAT Scope 元数据列表
+ * @param {string} [clientId]
+ */
+export function listAvailableScopes(clientId) {
+    const scopes = API_TOKEN_SCOPE_DEFINITIONS
+        .filter((def) => isScopeAllowedForClient(def.scope, clientId))
+        .map((def) => ({
+            scope: def.scope,
+            group: def.group,
+            label: def.label,
+            description: def.description,
+            implies: [...def.implies]
+        }));
+    return { scopes };
 }
 
 /**
@@ -79,8 +158,9 @@ export function clearApiTokenCache() {
  * 为当前登录用户签发一条新的个人访问令牌（仅本次返回明文 token）
  * @param {number} uid
  * @param {{ name?: string, scopes?: Array<string>, expire_days?: number|null, expireDays?: number|null }} [payload={}]
+ * @param {{ clientId?: string }} [options={}]
  */
-export async function createApiToken(uid, payload = {}) {
+export async function createApiToken(uid, payload = {}, options = {}) {
     const cleanName = String(payload?.name ?? '').trim();
     if (!cleanName) {
         __throwMessage('Token name is required.', -1, 400);
@@ -89,7 +169,7 @@ export async function createApiToken(uid, payload = {}) {
         __throwMessage(`Token name exceeds ${API_TOKEN_CONFIG.MAX_NAME_LENGTH} characters.`, -1, 400);
     }
 
-    const scopes = normalizeScopes(payload?.scopes);
+    const scopes = normalizeScopes(payload?.scopes, { clientId: options?.clientId });
 
     const rawExpireDays = payload?.expire_days !== undefined ? payload.expire_days : payload?.expireDays;
     let expireTime = null;
@@ -244,6 +324,7 @@ export async function verifyApiToken(rawToken, clientIp = '') {
 export default {
     createApiToken,
     listApiTokens,
+    listAvailableScopes,
     revokeApiToken,
     verifyApiToken,
     clearApiTokenCache

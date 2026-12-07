@@ -1,27 +1,7 @@
 import { defineFilter } from "#utils/defineUtil.js";
 import { getRequestRealIp, getRequestHost } from "#utils/requestUtil.js";
+import { matchesAllowCIDR, matchesAllowHosts } from "#utils/hostMatchUtil.js";
 import { API_FILTER_ORDER } from "#constants/filterOrderConst.js";
-import ipaddr from 'ipaddr.js';
-import pm from 'picomatch';
-
-/**
- * 校验指定 IP 是否属于目标 CIDR 子网掩码范围 (如 192.168.1.0/24)
- * @param {string} inputIp - 待检测的 IP 地址
- * @param {string} cidr - CIDR 子网表示字符串
- * @returns {boolean} 是否属于该子网
- */
-function checkSubnet(inputIp, cidr) {
-    try {
-        const addr = ipaddr.parse(inputIp);
-        const [range, bits] = ipaddr.parseCIDR(cidr);
-        if (addr.kind() === range.kind()) {
-            return addr.match(range, bits);
-        }
-    } catch (ex) {
-        __log.error(`[Allow Hosts] Check subnet failed.`, ex?.message || ex);
-    }
-    return false;
-}
 
 /**
  * 汇总当前请求可用的白名单 Host 与 CIDR 规则（合并路由配置项与全局配置项）
@@ -70,10 +50,9 @@ export default defineFilter({
         const url = req.path;
         const allowHostsOptions = __env.get('api.allowHosts', []);
         const { allowHosts, allowCIDR } = getAllowHosts(url, config, allowHostsOptions);
-        const hostMatcher = pm(allowHosts);
-        if (allowHosts.length > 0 && !hostMatcher(host)) {
+        if (allowHosts.length > 0 && !matchesAllowHosts(host, allowHosts)) {
             reject({ msg: 'Host Not Allowed.', code: -403, status: 403 });
-        } else if (allowCIDR.length > 0 && !allowCIDR.some(cidr => checkSubnet(realIp, cidr))) {
+        } else if (allowCIDR.length > 0 && !matchesAllowCIDR(realIp, allowCIDR)) {
             reject({ msg: 'Not Allowed.', code: -403, status: 403 });
         } else {
             resolve({ req, res, config });

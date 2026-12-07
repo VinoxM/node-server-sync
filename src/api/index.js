@@ -1,5 +1,6 @@
 import { importFolderScripts } from '#utils/importUtil.js';
 import { getConnections, storeConnection } from '#modules/socket/wsStorage.js';
+import { buildMcpApiMappings, loadMcpModules } from '#core/mcp/mcpRegistry.js';
 import { apiServer } from './apiServer.js';
 
 /**
@@ -49,6 +50,8 @@ export async function startServer(options = {}) {
         instance.addApiFilters(options.apiFilters);
     }
     await importFolderScripts("@/src/api/routes", true, mapping => instance.addApiMapping(mapping.default));
+    await loadMcpModules("@/src/api/mcp");
+    instance.addApiMapping(buildMcpApiMappings());
     if (__isNotEmptyArray(options.apiMapping)) {
         options.apiMapping.forEach(mapping => instance.addApiMapping(mapping.default));
     }

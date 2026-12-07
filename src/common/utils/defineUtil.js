@@ -42,3 +42,12 @@ export function defineSocketChannel(channelConfig) {
 export function defineSSEChannel(channelConfig) {
     return channelConfig;
 }
+
+/**
+ * MCP 模块声明辅助函数，用于提供统一的 MCP Server 模块配置类型推导与 IDE 智能提示
+ * @param {import('#types/mcpTypes.d.ts').McpModuleConfig} mcpConfig - MCP 模块配置对象
+ * @returns {import('#types/mcpTypes.d.ts').McpModuleConfig} 原样返回 MCP 模块配置对象
+ */
+export function defineMcpModule(mcpConfig) {
+    return mcpConfig;
+}
