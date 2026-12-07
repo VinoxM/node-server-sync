@@ -4,9 +4,10 @@ import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
 import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
 import { checkBodyKeyNotEmptyArray, checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
 import { decryptionBodyKeys } from '#utils/preHandleUtil.js';
-import { getRequestTokenHash } from '#utils/requestUtil.js';
+import { getRequestRealIp, getRequestTokenHash } from '#utils/requestUtil.js';
 import { PERMISSION } from '#modules/account/constants/permissionConst.js';
 import {
+    getMyAccess,
     getRbacMeta,
     listUsersWithRoles,
     registerAccount,
@@ -16,7 +17,14 @@ import {
     userLogin,
     userLogout
 } from '#modules/account/service/accountService.js';
-import { decodeAuthorization, verifyClient } from '#modules/authorization/authorizationService.js';
+import {
+    decodeAuthorization,
+    listUserSessions,
+    revokeClientSessions,
+    revokeOtherUserSessions,
+    revokeUserSession,
+    verifyClient
+} from '#modules/authorization/authorizationService.js';
 
 const { POST } = apiMethodConst;
 
@@ -75,7 +83,10 @@ export default defineRoutes({
         preHandle: req => decryptionBodyKeys(req, ['password']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const clientId = verifyClient(req);
-            return userLogin(req.body.uname, req.body.password, clientId);
+            return userLogin(req.body.uname, req.body.password, clientId, {
+                loginIp: getRequestRealIp(req),
+                userAgent: req.headers?.['user-agent'] || ''
+            });
         }
     },
 
@@ -111,6 +122,79 @@ export default defineRoutes({
                 roles: access.roles,
                 permissions: access.permissions
             };
+        }
+    },
+
+    /**
+     * 当前登录用户的个人角色能力说明与有效权限自省（面向全部已登录用户）
+     */
+    '/myAccess': {
+        method: POST,
+        needSecret,
+        needAuth: true,
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return getMyAccess(userInfo?.id, userInfo?.clientId);
+        }
+    },
+
+    /**
+     * 列出当前登录用户在全端（各客户端）的活跃登录会话（脱敏 session_id）
+     */
+    '/sessions/list': {
+        method: POST,
+        needSecret,
+        needAuth: true,
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            const currentHash = getRequestTokenHash(req);
+            return listUserSessions(userInfo?.id, currentHash);
+        }
+    },
+
+    /**
+     * 按脱敏 session_id 下线当前用户的单个指定会话
+     * 请求体参数：{ session_id: string }
+     */
+    '/sessions/revoke': {
+        method: POST,
+        needSecret,
+        needAuth: true,
+        preCheck: req => checkBodyKeysNotBlank(req, ['session_id']),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return revokeUserSession(userInfo?.id, req.body.session_id);
+        }
+    },
+
+    /**
+     * 下线当前用户在指定客户端下的全部会话（默认保留当前会话）
+     * 请求体参数：{ client_id: string, keep_current?: boolean }
+     */
+    '/sessions/revokeClient': {
+        method: POST,
+        needSecret,
+        needAuth: true,
+        preCheck: req => checkBodyKeysNotBlank(req, ['client_id']),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            const currentHash = getRequestTokenHash(req);
+            const keepCurrent = req.body.keep_current !== false;
+            return revokeClientSessions(userInfo?.id, req.body.client_id, { keepCurrent, currentHash });
+        }
+    },
+
+    /**
+     * 一键下线当前用户除当前会话外的全部其他端活跃会话
+     */
+    '/sessions/revokeOthers': {
+        method: POST,
+        needSecret,
+        needAuth: true,
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            const currentHash = getRequestTokenHash(req);
+            return revokeOtherUserSessions(userInfo?.id, currentHash);
         }
     },
 

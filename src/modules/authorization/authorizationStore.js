@@ -87,6 +87,20 @@ function verifyJWT(token) {
 }
 
 /**
+ * 解析并提取 JWT 中的完整载荷（含 iat / exp 时间戳，供会话元数据展示使用）
+ * @param {string} token - JWT 字符串
+ * @returns {Record<string, any>|null}
+ */
+function decodeJWTFull(token) {
+    try {
+        const decoded = jwt.decode(token);
+        return decoded && typeof decoded === 'object' ? decoded : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * 解析并提取 JWT 中的用户载荷
  * @param {string} token - JWT 字符串
  * @returns {UserInfo|null} 用户信息
@@ -110,6 +124,9 @@ export class AuthorizationStore {
 
     /** @type {Map<string, string>} hash -> raw JWT Token 映射表 */
     #hashStore = new Map();
+
+    /** @type {Map<string, number>} hash -> 最近活跃时间戳 (ms) */
+    #lastActiveMap = new Map();
 
     constructor() { }
 
@@ -142,10 +159,12 @@ export class AuthorizationStore {
         if (userTokens.length > max) {
             const expiredHash = userTokens.shift();
             this.#hashStore.delete(expiredHash);
+            this.#lastActiveMap.delete(expiredHash);
         }
 
         clientMap.set(clientId, userTokens);
         if (token) this.#hashStore.set(hash, token);
+        this.#lastActiveMap.set(hash, Date.now());
     }
 
     /**
@@ -201,6 +220,7 @@ export class AuthorizationStore {
                 if (index !== -1) tokenArr.splice(index, 1);
             }
             this.#hashStore.delete(hash);
+            this.#lastActiveMap.delete(hash);
         }
     }
 
@@ -213,7 +233,10 @@ export class AuthorizationStore {
         if (this.#store.has(uid)) {
             const clientMap = this.#store.get(uid);
             for (const hashes of clientMap.values()) {
-                hashes.forEach(h => this.#hashStore.delete(h));
+                hashes.forEach(h => {
+                    this.#hashStore.delete(h);
+                    this.#lastActiveMap.delete(h);
+                });
             }
             this.#store.delete(uid);
         }
@@ -229,9 +252,61 @@ export class AuthorizationStore {
         const clientMap = this.#store.get(uid);
         if (clientMap && clientMap.has(clientId)) {
             const hashes = clientMap.get(clientId);
-            hashes.forEach(h => this.#hashStore.delete(h));
+            hashes.forEach(h => {
+                this.#hashStore.delete(h);
+                this.#lastActiveMap.delete(h);
+            });
             clientMap.delete(clientId);
         }
+    }
+
+    /**
+     * 查询指定用户在内存中的全部有效登录会话元数据
+     * @param {number} uid
+     * @param {string[]} [clientIds]
+     * @returns {Promise<Array<{ hash: string, clientId: string, issuedAt: string|null, expiresAt: string|null, lastActiveAt: string|null, loginIp: string|null, userAgent: string|null }>>}
+     */
+    async listTokensByUid(uid, clientIds = []) {
+        const clientMap = this.#store.get(Number(uid));
+        if (!clientMap) return [];
+
+        const allowedSet = Array.isArray(clientIds) && clientIds.length > 0 ? new Set(clientIds) : null;
+        const sessions = [];
+
+        for (const [clientId, hashes] of clientMap.entries()) {
+            if (allowedSet && !allowedSet.has(clientId)) continue;
+            const validHashes = [];
+            for (const hash of hashes) {
+                const token = this.#hashStore.get(hash);
+                if (!token || !verifyJWT(token)) {
+                    this.#hashStore.delete(hash);
+                    this.#lastActiveMap.delete(hash);
+                    continue;
+                }
+                validHashes.push(hash);
+                const full = decodeJWTFull(token) || {};
+                const issuedMs = Number.isFinite(full.iat) ? full.iat * 1000 : null;
+                const expiresMs = Number.isFinite(full.exp) ? full.exp * 1000 : null;
+                const lastActiveMs = this.#lastActiveMap.get(hash) ?? issuedMs;
+                sessions.push({
+                    hash,
+                    clientId: full.clientId || clientId,
+                    issuedAt: issuedMs ? new Date(issuedMs).toISOString() : null,
+                    expiresAt: expiresMs ? new Date(expiresMs).toISOString() : null,
+                    lastActiveAt: lastActiveMs ? new Date(lastActiveMs).toISOString() : null,
+                    loginIp: full.loginIp || null,
+                    userAgent: full.userAgent || null
+                });
+            }
+            if (validHashes.length !== hashes.length) {
+                if (validHashes.length > 0) {
+                    clientMap.set(clientId, validHashes);
+                } else {
+                    clientMap.delete(clientId);
+                }
+            }
+        }
+        return sessions;
     }
 
     /**
@@ -431,6 +506,80 @@ export class RedisAuthorizationStore extends AuthorizationStore {
             }
         }
         return super.deleteTokenByClient(uid, clientId);
+    }
+
+    /**
+     * 查询指定用户在全端（或指定客户端列表）的活跃会话元数据（优先查 Redis，离线自动回退内存）
+     * @param {number} uid
+     * @param {string[]} [clientIds=[]]
+     */
+    async listTokensByUid(uid, clientIds = []) {
+        if (!this.#isOnline || !this.#redis) {
+            return super.listTokensByUid(uid, clientIds);
+        }
+
+        const numUid = Number(uid);
+        const sessions = [];
+        const seenHashes = new Set();
+
+        for (const clientId of clientIds) {
+            const redisKey = `user_tokens:${numUid}:${clientId}`;
+            let entries = [];
+            if (typeof this.#redis.zRangeWithScores === 'function') {
+                const res = await this.#redis.zRangeWithScores(redisKey, 0, -1).catch(() => null);
+                if (res && res.code === 0 && Array.isArray(res.data)) {
+                    entries = res.data.map((item) => ({
+                        hash: typeof item === 'object' ? item.value : item,
+                        score: typeof item === 'object' && Number.isFinite(Number(item.score)) ? Number(item.score) : null
+                    }));
+                }
+            } else {
+                const res = await this.#redis.zRange(redisKey, 0, -1).catch(() => null);
+                if (res && res.code === 0 && Array.isArray(res.data)) {
+                    entries = res.data.map((hash) => ({ hash, score: null }));
+                }
+            }
+
+            for (const { hash, score } of entries) {
+                if (!hash || seenHashes.has(hash)) continue;
+                let token = this._getInternalToken(hash);
+                if (!token) {
+                    const tokenRes = await this.#redis.get(`token:${hash}`).catch(() => null);
+                    if (tokenRes && tokenRes.code === 0 && tokenRes.data) {
+                        token = tokenRes.data;
+                    }
+                }
+                if (!token || !verifyJWT(token)) {
+                    // 清理已失效或僵尸索引项
+                    this.#redis.zRem(redisKey, hash).catch(() => {});
+                    continue;
+                }
+                seenHashes.add(hash);
+                const full = decodeJWTFull(token) || {};
+                const issuedMs = Number.isFinite(full.iat) ? full.iat * 1000 : null;
+                const expiresMs = Number.isFinite(full.exp) ? full.exp * 1000 : null;
+                const lastActiveMs = score || issuedMs;
+                sessions.push({
+                    hash,
+                    clientId: full.clientId || clientId,
+                    issuedAt: issuedMs ? new Date(issuedMs).toISOString() : null,
+                    expiresAt: expiresMs ? new Date(expiresMs).toISOString() : null,
+                    lastActiveAt: lastActiveMs ? new Date(lastActiveMs).toISOString() : null,
+                    loginIp: full.loginIp || null,
+                    userAgent: full.userAgent || null
+                });
+            }
+        }
+
+        // 兜底合并本地内存中尚未同步至 Redis 的新会话
+        const memSessions = await super.listTokensByUid(numUid, clientIds);
+        for (const item of memSessions) {
+            if (!seenHashes.has(item.hash)) {
+                seenHashes.add(item.hash);
+                sessions.push(item);
+            }
+        }
+        return sessions;
     }
 
     /**

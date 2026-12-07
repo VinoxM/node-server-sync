@@ -7,7 +7,7 @@ import { resolveUserAccess } from '#modules/account/service/rbacService.js';
 
 const { POST } = apiMethodConst;
 const needAuth = Object.freeze({
-    clients: Object.freeze([...MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT.MANAGE])
+    clients: Object.freeze([...MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT.MANAGE, NEED_AUTH_CLIENT.ACCOUNT])
 });
 const needSecret = () => 'mAou5820.magic-book';
 

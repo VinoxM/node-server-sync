@@ -1,12 +1,15 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
-import { needAuthMagicBookAll } from '#common/constants/authorizationConst.js';
+import { MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT, needAuthMagicBookAll } from '#common/constants/authorizationConst.js';
 import { getDeviceList, registerDevice, removeDevice } from '#modules/magicBook/service/syncDeviceService.js';
 import { getRequestTokenHash } from '#utils/requestUtil.js';
 
 const { POST } = apiMethodConst;
-const needAuth = needAuthMagicBookAll;
+const needAuthRegister = needAuthMagicBookAll;
+const needAuthManageDevice = Object.freeze({
+    clients: Object.freeze([...MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT.ACCOUNT])
+});
 const needSecret = () => 'mAou5820.magic-book';
 
 /**
@@ -21,7 +24,7 @@ export default defineRoutes({
      */
     '/register': {
         method: POST,
-        needAuth,
+        needAuth: needAuthRegister,
         needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['device_id', 'device_name', 'platform']),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -37,7 +40,7 @@ export default defineRoutes({
      */
     '/list': {
         method: POST,
-        needAuth,
+        needAuth: needAuthManageDevice,
         needSecret,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
@@ -52,7 +55,7 @@ export default defineRoutes({
      */
     '/remove': {
         method: POST,
-        needAuth,
+        needAuth: needAuthManageDevice,
         needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['device_id']),
         callback: async (/** @type {ApiRequest} */ req) => {

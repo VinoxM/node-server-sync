@@ -3,7 +3,8 @@ import userRoleRep from '#modules/account/repository/userRoleRep.js';
 import {
     CLIENT_REQUIRED_PERMISSIONS,
     PERMISSION,
-    PERMISSION_DEFINITIONS
+    PERMISSION_DEFINITIONS,
+    PERMISSION_MAP
 } from '#modules/account/constants/permissionConst.js';
 import {
     USER_ROLE,
@@ -69,10 +70,11 @@ export async function resetPassword(uname, password, newPassword) {
  * @param {string} uname - 用户名
  * @param {string} password - 密码密文
  * @param {string} clientId - 客户端标识 ID
+ * @param {{ loginIp?: string, userAgent?: string }} [loginMeta={}] - 登录来源元信息
  * @returns {Promise<string>} AES 加密后的 Token 凭证密文
  * @throws {object} 当用户不存在、密码错误或权限不足时抛出错误消息
  */
-export async function userLogin(uname, password, clientId) {
+export async function userLogin(uname, password, clientId, loginMeta = {}) {
     const userInfo = await accountRep.selectByUname(uname);
     if (!userInfo) {
         __throwMessage('User not exists.', -1);
@@ -87,13 +89,69 @@ export async function userLogin(uname, password, clientId) {
         __throwMessage('Permission denied: insufficient permissions for this client.', -403, 403);
     }
 
+    const cleanIp = typeof loginMeta?.loginIp === 'string' && loginMeta.loginIp !== 'Unknown'
+        ? loginMeta.loginIp.trim().slice(0, 64)
+        : null;
+    const cleanUa = typeof loginMeta?.userAgent === 'string' && loginMeta.userAgent.trim()
+        ? loginMeta.userAgent.trim().slice(0, 160)
+        : null;
+
     const tokenHash = await createToken({
         id: userInfo.id,
         uname: userInfo.uname,
         roles: access.roles,
-        clientId
+        clientId,
+        ...(cleanIp ? { loginIp: cleanIp } : {}),
+        ...(cleanUa ? { userAgent: cleanUa } : {})
     });
     return encryptData(tokenHash);
+}
+
+/**
+ * 个人权限与角色自省（面向所有已登录用户，展示自身持有的角色说明与有效权限）
+ * @param {number} uid
+ * @param {string} [clientId='']
+ */
+export async function getMyAccess(uid, clientId = '') {
+    const [user, access] = await Promise.all([
+        accountRep.selectById(uid),
+        resolveUserAccess(uid)
+    ]);
+    if (!user) {
+        __throwMessage('User not found.', -1, 404);
+    }
+
+    const roles = access.roles
+        .map((roleName) => USER_ROLE_MAP[roleName])
+        .filter(Boolean)
+        .map((def) => ({
+            role: def.role,
+            label: def.label,
+            description: def.description,
+            capabilities: [...def.capabilities]
+        }));
+
+    const permissions = access.permissions
+        .filter((code) => code !== PERMISSION.ALL && Boolean(PERMISSION_MAP[code]))
+        .map((code) => {
+            const def = PERMISSION_MAP[code];
+            return {
+                code: def.code,
+                group: def.group,
+                label: def.label,
+                description: def.description,
+                patIssuable: Boolean(def.patIssuable)
+            };
+        });
+
+    return {
+        uid: user.id,
+        uname: user.uname,
+        client_id: clientId || '',
+        roles,
+        permissions,
+        has_wildcard: access.hasWildcard
+    };
 }
 
 /**

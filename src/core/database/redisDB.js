@@ -293,6 +293,17 @@ export class RedisClient {
     }
 
     /**
+     * 有序集合 (ZSet): 按索引范围获取成员及其分值列表
+     * @param {string} key - ZSet 键名
+     * @param {number} [start=0] - 起始索引 (包含)
+     * @param {number} [stop=-1] - 结束索引 (包含，-1 表示最后一个元素)
+     * @returns {Promise<RedisResult<Array<{ value: string, score: number }>>>}
+     */
+    async zRangeWithScores(key, start = 0, stop = -1) {
+        return this.#tryCheckKeyAndExecute(key, () => this.#client.zRangeWithScores(key, start, stop));
+    }
+
+    /**
      * 有序集合 (ZSet): 移除指定成员
      * @param {string} key - ZSet 键名
      * @param {string|string[]} value - 待移除的成员值（单个或数组）
