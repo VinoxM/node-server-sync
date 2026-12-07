@@ -41,7 +41,8 @@ export default defineRoutes({
         needSecret,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
-            return getDeviceList(uid);
+            const tokenHash = getRequestTokenHash(req);
+            return getDeviceList(uid, tokenHash);
         }
     },
 

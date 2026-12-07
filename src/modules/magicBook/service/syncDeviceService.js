@@ -29,12 +29,17 @@ export const registerDevice = async (uid, { device_id, device_name, platform }, 
 };
 
 /**
- * 获取当前用户的所有登记设备列表
+ * 获取当前用户的所有登记设备列表（自动脱敏 tokenHash，并标记当前会话设备）
  * @param {number} uid - 用户 ID
+ * @param {string} [currentTokenHash] - 当前请求携带的会话 Token Hash
  */
-export const getDeviceList = async (uid) => {
+export const getDeviceList = async (uid, currentTokenHash = '') => {
     const res = await syncDeviceRep.selectDevicesByUid(uid);
-    return res.data || [];
+    const list = res.data || [];
+    return list.map(({ tokenHash, ...rest }) => ({
+        ...rest,
+        isCurrent: Boolean(currentTokenHash && tokenHash && tokenHash === currentTokenHash)
+    }));
 };
 
 /**

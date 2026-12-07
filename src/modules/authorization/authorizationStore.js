@@ -386,20 +386,30 @@ export class RedisAuthorizationStore extends AuthorizationStore {
     }
 
     /**
-     * 删除指定 Token 并同步清除 Redis 键
+     * 删除指定 Token 并同步清除 Redis 键（即使本地内存未热加载，也会从 Redis 回查并清理）
      * @param {string} hash
      * @returns {Promise<void>}
      */
     async deleteToken(hash) {
-        const token = this._getInternalToken(hash);
-        if (this.#isOnline && token) {
-            const decode = decodeJWT(token) || {};
-            const uid = decode.id;
-            const clientId = decode.clientId;
-            await Promise.all([
-                this.#redis.zRem(`user_tokens:${uid}:${clientId}`, hash),
-                this.#redis.expire(`token:${hash}`, 0)
-            ]);
+        if (!hash) return;
+        let token = this._getInternalToken(hash);
+        if (this.#isOnline) {
+            if (!token) {
+                const res = await this.#redis.get(`token:${hash}`).catch(() => null);
+                if (res && res.code === 0 && res.data) {
+                    token = res.data;
+                }
+            }
+            const tasks = [this.#redis.expire(`token:${hash}`, 0)];
+            if (token) {
+                const decode = decodeJWT(token) || {};
+                const uid = decode.id;
+                const clientId = decode.clientId;
+                if (uid !== undefined && clientId) {
+                    tasks.push(this.#redis.zRem(`user_tokens:${uid}:${clientId}`, hash));
+                }
+            }
+            await Promise.all(tasks);
         }
         return super.deleteToken(hash);
     }
