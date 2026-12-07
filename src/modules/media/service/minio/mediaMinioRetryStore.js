@@ -34,6 +34,8 @@ const DELETE_SCRIPT = 'redis.call("DEL", KEYS[1]) return 1';
  * @property {number} attempt - 已重试次数
  * @property {number|null} dueAt - 下次重试绝对时间戳 (ms)
  * @property {number|null} deadline - 放弃重试绝对时间戳 (ms)
+ * @property {string|null} [lastError] - 最近一次失败的安全摘要
+ * @property {string|null} [lastStage] - 最近一次失败所处阶段
  */
 
 /**
@@ -145,8 +147,20 @@ export class RedisMinioRetryStore {
      * @returns {Promise<void>}
      */
     async save(minioId, record) {
-        const { attempt = 0, dueAt = null, deadline = null } = record ?? {};
-        const normalized = { attempt, dueAt, deadline };
+        const {
+            attempt = 0,
+            dueAt = null,
+            deadline = null,
+            lastError = null,
+            lastStage = null
+        } = record ?? {};
+        const normalized = {
+            attempt,
+            dueAt,
+            deadline,
+            ...(lastError ? { lastError } : {}),
+            ...(lastStage ? { lastStage } : {})
+        };
         this.#cache.set(minioId, normalized);
         const redis = getRedisClient();
         if (!redis) return;

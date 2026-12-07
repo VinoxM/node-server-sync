@@ -19,6 +19,8 @@ import {
 } from "#modules/anime/service/rss/rssEpisodeService.js";
 import { filterUserRssFavorites } from "#modules/account/service/rssFavoritesService.js";
 import { pushNotification } from '#api/sockets/notification.js';
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
+import { sanitizeAlertSummary } from '#modules/notification/utils/notificationUtil.js';
 import { resolveEpisodeSubtitle } from '#modules/anime/service/rss/rssSubtitleService.js';
 import rssSubscribeRep from '#modules/anime/repository/rss/rssSubscribeRep.js';
 import { concatTracker } from '#modules/anime/service/rss/rssTrackerService.js';
@@ -109,11 +111,12 @@ export async function addRssTask(rssTask) {
     if (TASK_STATUS.DOWNLOADING === taskStatus) {
         const rssResult = await rssResultRep.selectResultTitleById(resultId);
         pushNotification({
-            event: 'anime-rss-task',
+            event: NOTIFICATION_EVENT.ANIME_RSS_TASK,
             title: '番剧种子任务已添加',
             message: rssResult?.title || '',
             extra: {
                 action: 'added',
+                level: NOTIFICATION_LEVEL.INFO,
                 resultId,
                 taskId,
                 title: rssResult?.title
@@ -238,14 +241,19 @@ export async function syncDownloadingTorrents(signal) {
             if (rows === 1) {
                 __log.warn(`[RssTask] Marked stale task[${task.id}] as RESOLVE_FAILED.`);
                 pushNotification({
-                    event: 'anime-rss-task',
+                    event: NOTIFICATION_EVENT.ANIME_RSS_TASK,
                     title: '番剧解析超时告警',
-                    message: `任务 [${task.id}] 长时间处于解析状态，已标记失败待排查`,
+                    message: `任务 [${task.id}] 超过 ${staleMinutes} 分钟仍处于解析状态，已标记失败待排查`,
                     extra: {
                         action: 'resolve-stale',
-                        level: 'warn',
+                        level: NOTIFICATION_LEVEL.WARN,
+                        stage: 'resolve',
+                        errorCode: 'RESOLVE_STALE',
                         taskId: task.id,
-                        hash: task.hash
+                        rssSubsId: task.rssSubsId,
+                        hash: task.hash,
+                        staleMinutes,
+                        errorSummary: sanitizeAlertSummary(msg)
                     }
                 }, 'RssTaskService');
             }
@@ -277,21 +285,27 @@ function runResolveTaskWithGuard(rssTask) {
         try {
             return await resolveTaskEpisode(rssTask);
         } catch (error) {
+            const errorSummary = sanitizeAlertSummary(error);
             await rssTaskRep.updateStatusById(
                 rssTask.id,
                 TASK_STATUS.RESOLVE_FAILED,
                 error?.message ?? String(error)
             ).catch(() => { });
             pushNotification({
-                event: 'anime-rss-task',
+                event: NOTIFICATION_EVENT.ANIME_RSS_TASK,
                 title: '番剧解析异常告警',
-                message: '剧集解析失败，请手动介入处理',
+                message: `任务 [${rssTask.id}] 剧集解析失败：${errorSummary || '请手动介入处理'}`,
                 extra: {
                     action: 'resolve-failed',
-                    level: 'error',
+                    level: NOTIFICATION_LEVEL.ERROR,
+                    stage: 'resolve',
+                    errorCode: 'RESOLVE_EXCEPTION',
                     taskId: rssTask.id,
+                    rssSubsId: rssTask.rssSubsId,
+                    rssResultId: rssTask.rssResultId,
                     hash: rssTask.hash,
-                    uuid: rssTask.uuid
+                    uuid: rssTask.uuid,
+                    errorSummary
                 }
             }, 'RssTaskService');
             throw error;
@@ -344,6 +358,7 @@ async function resolveTaskEpisode(rssTask) {
 
     const files = Array.from(fileInfoList);
     const resultArr = [];
+    const failedDetails = [];
     let failedCount = 0;
     let skippedCount = 0;
 
@@ -395,6 +410,13 @@ async function resolveTaskEpisode(rssTask) {
             const reason = err instanceof EpisodeProcessError ? err.reason : EPISODE_FAILED_REASON.UNKNOWN;
             const errorMessage = err?.message ?? String(err);
             const failedFileName = (err instanceof EpisodeProcessError && err.fileName) ? err.fileName : fileName;
+            if (failedDetails.length < 5) {
+                failedDetails.push({
+                    fileName: path.basename(failedFileName),
+                    reason,
+                    errorSummary: sanitizeAlertSummary(errorMessage, 160)
+                });
+            }
             __log.error(`[RssTask] Task[${id}] file[${failedFileName}] failed (reason=${reason}): ${errorMessage}`);
             await rssEpisodeRep.insertOneFailed({
                 rssTaskId: id,
@@ -421,31 +443,45 @@ async function resolveTaskEpisode(rssTask) {
         await taskCompleted({ ...rssTask, hash });
     } else if (successCount > 0) {
         await rssTaskRep.updateStatusById(id, TASK_STATUS.PARTIALLY_COMPLETE, `${failedCount} episode(s) failed.`);
+        const firstReason = failedDetails[0]?.errorSummary || failedDetails[0]?.reason || '';
         pushNotification({
-            event: 'anime-rss-task',
+            event: NOTIFICATION_EVENT.ANIME_RSS_TASK,
             title: '番剧部分集数解析失败',
-            message: `任务 [${id}] 成功 ${successCount} 集，失败 ${failedCount} 集，请处理异常记录`,
+            message: `任务 [${id}]${rssSubs?.name ? ` (${rssSubs.name})` : ''} 成功 ${successCount} 集，失败 ${failedCount} 集${firstReason ? `：${firstReason}` : ''}`,
             extra: {
                 action: 'partially-complete',
-                level: 'warn',
+                level: NOTIFICATION_LEVEL.WARN,
+                stage: 'resolve',
+                errorCode: 'EPISODE_PARTIALLY_FAILED',
                 taskId: id,
+                rssSubsId,
+                animeName: rssSubs?.name || null,
                 hash,
                 successCount,
-                failedCount
+                failedCount,
+                errorSummary: firstReason,
+                failedDetails
             }
         }, 'RssTaskService');
     } else {
         await rssTaskRep.updateStatusById(id, TASK_STATUS.RESOLVE_FAILED, `All ${failedCount} episode(s) failed.`);
+        const firstReason = failedDetails[0]?.errorSummary || failedDetails[0]?.reason || '';
         pushNotification({
-            event: 'anime-rss-task',
+            event: NOTIFICATION_EVENT.ANIME_RSS_TASK,
             title: '番剧解析失败告警',
-            message: `任务 [${id}] 共 ${failedCount} 个视频解析失败，请手动介入处理`,
+            message: `任务 [${id}]${rssSubs?.name ? ` (${rssSubs.name})` : ''} 共 ${failedCount} 个视频解析失败${firstReason ? `：${firstReason}` : ''}`,
             extra: {
                 action: 'resolve-failed',
-                level: 'error',
+                level: NOTIFICATION_LEVEL.ERROR,
+                stage: 'resolve',
+                errorCode: 'EPISODE_ALL_FAILED',
                 taskId: id,
+                rssSubsId,
+                animeName: rssSubs?.name || null,
                 hash,
-                failedCount
+                failedCount,
+                errorSummary: firstReason,
+                failedDetails
             }
         }, 'RssTaskService');
     }
@@ -479,11 +515,12 @@ async function taskCompleted(rssTask) {
     const rssResultId = rssTask.rssResultId;
     const rssResult = rssResultId ? await rssResultRep.selectResultTitleById(rssResultId) : null;
     pushNotification({
-        event: 'anime-rss-task',
+        event: NOTIFICATION_EVENT.ANIME_RSS_TASK,
         title: '番剧种子下载完成',
         message: rssResult?.title || '',
         extra: {
             action: 'completed',
+            level: NOTIFICATION_LEVEL.SUCCESS,
             rssResultId,
             taskId: rssTask.id,
             hash,

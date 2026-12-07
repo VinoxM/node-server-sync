@@ -3,6 +3,8 @@ import { MEDIA_MINIO_STATUS, MEDIA_TYPE_DESCRIPTION } from "#modules/media/const
 import { getMinioClient } from "#core/instance/minioClient.js";
 import { urlContentLengthLargeThanOneMB } from '#utils/httpUtil.js';
 import { pushNotification } from '#api/sockets/notification.js';
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
+import { sanitizeAlertSummary } from '#modules/notification/utils/notificationUtil.js';
 import { copyRemoteFileToMinio, moveRemoteFileToMinio, downloadFileToMinio } from '#modules/ssh/sshExecutorService.js';
 
 /**
@@ -169,5 +171,18 @@ export async function tryBackfillObjectSize(minioId) {
 export function logAndPushNotification(message, minioId) {
     const msg = (__isNotBlank(minioId) ? `[${minioId}] ` : '') + `${message}`;
     __log.error(msg);
-    pushNotification(msg);
+    const errorSummary = sanitizeAlertSummary(msg);
+    pushNotification({
+        event: NOTIFICATION_EVENT.MEDIA_MINIO,
+        title: '媒体 MinIO IO 操作失败告警',
+        message: errorSummary,
+        extra: {
+            action: 'io-failed',
+            level: NOTIFICATION_LEVEL.ERROR,
+            stage: 'minio-io',
+            errorCode: 'MINIO_IO_FAILED',
+            ...(minioId !== undefined && minioId !== null ? { minioId } : {}),
+            errorSummary
+        }
+    }, 'MediaMinioIoService');
 }

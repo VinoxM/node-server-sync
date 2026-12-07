@@ -5,6 +5,7 @@ import { analysisRssSubscribe } from '#modules/anime/service/rss/rssSubscribeSer
 import { concatTrackers, getTrackersMapping } from '#modules/anime/service/rss/rssTrackerService.js';
 import rssResultRep from '#modules/anime/repository/rss/rssResultRep.js';
 import { pushNotification } from '#api/sockets/notification.js';
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
 import { pushRssSubscription } from '#api/sockets/rssSubscription.js';
 import { addRssTasksFromFavorites } from '#modules/anime/service/rss/rssTaskService.js';
 import { SUBSCRIBE_FIN_VALUE, SUBSCRIBE_GOON_VALUE } from '#modules/anime/constants/subjectConstant.js';
@@ -176,11 +177,12 @@ export async function autoUpdateSubscribe() {
 function pushToNotification(data) {
     const { effectRows = 0, handledCount = 0 } = data || {};
     pushNotification({
-        event: 'anime-rss-subscribe',
+        event: NOTIFICATION_EVENT.ANIME_RSS_SUBSCRIBE,
         title: '番剧 RSS 订阅更新',
         message: `检查完成：新增 ${effectRows} 集，处理 ${handledCount} 个订阅`,
         extra: {
             action: 'updated',
+            level: NOTIFICATION_LEVEL.INFO,
             ...data
         }
     }, 'RssScheduleService');

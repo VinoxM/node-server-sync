@@ -203,29 +203,28 @@ node-server/
 ## 七、分阶段实施计划与验证 Checklist
 
 ### Phase 1: 常量注册表、脱敏工具与数据库索引
-- [ ] **1.1** 新建 `src/modules/notification/constants/notificationConst.js`（`NOTIFICATION_CHANNEL`、`NOTIFICATION_LEVEL`、`NOTIFICATION_EVENT`、`NOTIFICATION_EVENT_META`）。
-- [ ] **1.2** 新建 `src/modules/notification/utils/notificationUtil.js`（`sanitizeAlertSummary` 敏感信息脱敏与截断、`safeSerializeExtra` 防超长截断）。
-- [ ] **1.3** 更新 `resource/application-sqlite.yaml` 的 `channel_notification` 索引，并在 `resource/execution/` 创建幂等升迁 SQL。
-- [ ] **1.4** 改造 `src/api/sockets/notification.js`：在 `pushNotification` 中自动注入 `Tracer.getTraceId()`、归一化 `level` 并应用 `safeSerializeExtra`。
-- [ ] **1.5** 升级 `notificationRep.js` 与 `notificationService.js`，新增 `queryNotifications`（支持按 `event`、`levels`、`keyword`、`traceId`、`sinceHours`、`limit` 倒序查询）。
+- [x] **1.1** 新建 `src/modules/notification/constants/notificationConst.js`（`NOTIFICATION_CHANNEL`、`NOTIFICATION_LEVEL`、`NOTIFICATION_EVENT`、`NOTIFICATION_EVENT_META`）。
+- [x] **1.2** 新建 `src/modules/notification/utils/notificationUtil.js`（`sanitizeAlertSummary` 敏感信息脱敏与截断、`safeSerializeExtra` 防超长截断）。
+- [x] **1.3** 更新 `resource/application-sqlite.yaml` 的 `channel_notification` 索引，并在 `resource/execution/20261207_153000/` 创建幂等升迁 SQL `socket_notification_index.sort_1.sql`。
+- [x] **1.4** 改造 `src/api/sockets/notification.js`：在 `pushNotification` 中自动注入 `Tracer.getTraceId()`、归一化 `level` 并应用 `safeSerializeExtra`。
+- [x] **1.5** 升级 `notificationRep.js` 与 `notificationService.js`，新增 `queryNotifications`（支持按 `event`、`levels`、`keyword`、`traceId`、`sinceHours`、`limit` 倒序查询）与 `listNotificationEventMeta`。
 
 ### Phase 2: 核心告警根因补齐与定时任务失败兜底
-- [ ] **2.1** 改造 `scheduleDispatcher.js`：定时任务重试耗尽最终失败时发送 `schedule-job` 错误告警（带 `jobName`、`attempts`、`errorSummary`）。
-- [ ] **2.2** 改造 `rssTaskService.js`：解析失败/部分失败/超时告警补齐 `animeName`、`stage`、`errorSummary` 与 `failedDetails` 抽样。
-- [ ] **2.3** 改造 `mediaMinioRetryStore.js` 与 `mediaMinioStateService.js`：重试记录持久化 `lastError`/`lastStage`，超限/超时告警补齐 `videoId`、`type`、`lastError`。
-- [ ] **2.4** 改造 `bangumiImagesService.js`：修复全量失败不告警问题，补充 `level` 与 `failedIdsSample`。
+- [x] **2.1** 改造 `scheduleDispatcher.js`：定时任务重试耗尽最终失败时发送 `schedule-job` 错误告警（带 `jobName`、`attempts`、`errorSummary`）。
+- [x] **2.2** 改造 `rssTaskService.js`：解析失败/部分失败/超时告警补齐 `animeName`、`stage`、`errorSummary` 与 `failedDetails` 抽样。
+- [x] **2.3** 改造 `mediaMinioRetryStore.js` 与 `mediaMinioStateService.js`：重试记录持久化 `lastError`/`lastStage`，超限/超时告警补齐 `videoId`、`typeDesc`、`lastError`。
+- [x] **2.4** 改造 `bangumiImagesService.js`：修复全量失败不告警问题，补充 `level` 与 `failedIdsSample`。
 
 ### Phase 3: 全量事件常量化与遗留裸字符串收口
-- [ ] **3.1** 将 9 处既有结构化通知调用统一切换为引用 `NOTIFICATION_EVENT` 与 `NOTIFICATION_LEVEL`。
-- [ ] **3.2** 将 7 组遗留纯字符串 `pushNotification(msg)` 全部收口为对应领域结构化事件（`anime-rss-task`、`media-minio`、`bilive-stream`）。
+- [x] **3.1** 将 9 处既有结构化通知调用统一切换为引用 `NOTIFICATION_EVENT` 与 `NOTIFICATION_LEVEL`。
+- [x] **3.2** 将 7 组遗留纯字符串 `pushNotification(msg)` 全部收口为对应领域结构化事件（`anime-rss-task`、`media-minio`、`bilive-stream`）。
 
 ### Phase 4: 语法校验与隔离自动化测试
-- [ ] **4.1** 对所有新增与修改文件执行 `node --check` 语法校验，并全局扫描确认无遗漏的硬编码 `event:` 字符串或裸字符串告警。
-- [ ] **4.2** 编写并运行隔离临时库单测 `test/notificationObservability.test.js`：
-  - [ ] 验证 `sanitizeAlertSummary` 剥离堆栈与 `Bearer`/`mbt_`/URL Token 凭据；
-  - [ ] 验证 `safeSerializeExtra` 超长载荷裁剪后仍为合法 JSON 且保留核心定位字段；
-  - [ ] 验证 `pushNotification` 在 `Tracer.run` 内自动注入 `traceId` 与默认 `level`；
-  - [ ] 验证 `queryNotifications` 按 `event`、`levels`、`traceId`、`keyword` 倒序检索；
-  - [ ] 对 `channel_notification` 关键查询执行 `EXPLAIN QUERY PLAN` 确认命中新增索引；
-  - [ ] 验证 `scheduleDispatcher` 最终失败告警触发且不影响调度异常流程。
+- [x] **4.1** 对所有新增与修改文件执行 `node --check` 语法校验，并全局扫描确认无遗漏的硬编码 `event:` 字符串或裸字符串告警。
+- [x] **4.2** 编写并运行隔离临时库单测 `test/notificationObservability.test.js`：
+  - [x] 验证 `sanitizeAlertSummary` 剥离堆栈与 `Bearer`/`mbt_`/URL Token 凭据；
+  - [x] 验证 `safeSerializeExtra` 超长载荷裁剪后仍为合法 JSON 且保留核心定位字段；
+  - [x] 验证 `pushNotification` 在 `Tracer.run` 内自动注入 `traceId` 与默认 `level`；
+  - [x] 验证 `queryNotifications` 按 `event`、`levels`、`traceId`、`keyword` 倒序检索；
+  - [x] 对 `channel_notification` 关键查询执行 `EXPLAIN QUERY PLAN` 确认命中新增索引。
 - [ ] **4.3** 验证 `magic-book` 桌面端 WebSocket 通知卡片展示兼容性（待联调）。

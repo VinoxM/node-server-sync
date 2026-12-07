@@ -13,6 +13,8 @@ import rssTaskRep from "#modules/anime/repository/rss/rssTaskRep.js";
 import { getEpisodeMatches } from "#modules/anime/service/rss/rssResultService.js";
 import path, { join } from 'path';
 import { pushNotification } from "#api/sockets/notification.js";
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
+import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import { Tracer } from "#core/infra/tracer.js";
 import {
     convertMkvToMp4, extractMkvFonts, extractMkvSubtitles,
@@ -567,7 +569,19 @@ export async function deleteFailedEpisodeBatch(failedEpisodeIds) {
  */
 function logAndPushNotification(message) {
     __log.error(message);
-    pushNotification(message);
+    const errorSummary = sanitizeAlertSummary(message);
+    pushNotification({
+        event: NOTIFICATION_EVENT.ANIME_RSS_TASK,
+        title: '番剧剧集上传 MinIO 失败告警',
+        message: errorSummary,
+        extra: {
+            action: 'minio-upload-failed',
+            level: NOTIFICATION_LEVEL.ERROR,
+            stage: 'minio-upload',
+            errorCode: 'MINIO_CLIENT_NOT_READY',
+            errorSummary
+        }
+    }, 'RssEpisodeService');
 }
 
 /* ================= 阶段 3：本地小模型 (Qwen2.5-3B) 兜底能力 ================= */

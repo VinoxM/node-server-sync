@@ -1,4 +1,5 @@
 import { pushNotification } from "#api/sockets/notification.js";
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 import { getMinioClient } from "#core/instance/minioClient.js";
 import { downloadFileToMinio } from "#modules/ssh/sshExecutorService.js";
 import { BANGUMI_IMAGES_STATUS, SUBJECT_MINIO_BUCKET } from "#modules/anime/constants/subjectConstant.js";
@@ -116,16 +117,28 @@ export async function pushImageToStorageSchedule(jobSignal) {
         await bangumiImagesRep.updateImageStatusBatch(Array.from(failedIds), BANGUMI_IMAGES_STATUS.PREPARED);
     }
     __log.info(`[Bangumi Images] Push image to storage success. Founded: ${rows}, Complete: ${completeIds.size}, Failed: ${failedIds.size}`);
-    if (completeIds.size > 0) {
+    if (completeIds.size > 0 || failedIds.size > 0) {
+        const level = failedIds.size === 0
+            ? NOTIFICATION_LEVEL.SUCCESS
+            : (completeIds.size === 0 ? NOTIFICATION_LEVEL.ERROR : NOTIFICATION_LEVEL.WARN);
+        const title = failedIds.size > 0 && completeIds.size === 0
+            ? 'Bangumi 番剧封面同步全部失败'
+            : 'Bangumi 番剧封面同步完成';
         pushNotification({
-            event: 'bangumi-image',
-            title: 'Bangumi 番剧封面同步完成',
+            event: NOTIFICATION_EVENT.BANGUMI_IMAGE,
+            title,
             message: `同步完成：成功 ${completeIds.size} 张，失败 ${failedIds.size} 张，共计 ${rows} 张`,
             extra: {
                 action: 'sync-complete',
+                level,
+                stage: 'minio-sync',
                 complete: completeIds.size,
                 failed: failedIds.size,
-                total: rows
+                total: rows,
+                ...(failedIds.size > 0 ? {
+                    errorCode: 'BANGUMI_IMAGE_SYNC_FAILED',
+                    failedIdsSample: Array.from(failedIds).slice(0, 10)
+                } : {})
             }
         }, 'BangumiImagesService');
     }

@@ -2,6 +2,7 @@ import fs from 'fs';
 import yaml from 'yaml';
 import clashConst from '../constants/clashFileNameConst.js';
 import { pushNotification } from '#api/sockets/notification.js';
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
 import { getUrlFull } from '#utils/httpUtil.js';
 
 /**
@@ -136,11 +137,12 @@ function pushSubscribedInfoNotification(subInfo, from) {
         }
     });
     pushNotification({
-        event: 'clash-subscribe',
+        event: NOTIFICATION_EVENT.CLASH_SUBSCRIBE,
         title: `Clash 订阅流量提醒 [${from}]`,
         message: '已同步节点订阅用量状态',
         extra: {
             action: 'traffic-report',
+            level: NOTIFICATION_LEVEL.INFO,
             source: from,
             ...trafficData
         }

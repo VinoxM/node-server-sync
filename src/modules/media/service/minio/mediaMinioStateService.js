@@ -5,6 +5,8 @@ import aria2TaskRep from "#modules/media/repository/aria2TaskRep.js";
 import { ASYNC_SEQUENCE_EXECUTE_STATUS, executeAsyncTaskChain } from "#core/infra/asyncSequence.js";
 import { SHUTDOWN_PRIORITY } from "#core/infra/shutdownHook.js";
 import { pushNotification } from "#api/sockets/notification.js";
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
+import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import { getMediaUploadTimeoutOption } from "#modules/media/service/mediaOptionsService.js";
 import { addTask, removeTask, getGidStatusMap } from "./mediaAria2TaskService.js";
 import { generateUri, isRemoteUrlLargerThanOneMB, copyLocalFileToMinio, downloadUrlToMinio, tryBackfillObjectSize } from "./mediaMinioIoService.js";
@@ -164,7 +166,7 @@ let shuttingDown = false;
 export async function transitionMinioStatus(id, status, options = {}) {
     const { rows } = await videoMinioRep.updateStatusById(id, status, options.errorMessage);
     if (status === MEDIA_MINIO_STATUS.FAILED) {
-        await tryScheduleMinioRetry(id, options.source);
+        await tryScheduleMinioRetry(id, options.source, options.errorMessage);
     } else {
         cancelMinioRetry(id);
         if (status === MEDIA_MINIO_STATUS.COMPLETE || status === MEDIA_MINIO_STATUS.REMOVED) {
@@ -180,7 +182,7 @@ export async function transitionMinioStatus(id, status, options = {}) {
  * @param {string} [source] - 状态变更来源
  * @returns {Promise<void>}
  */
-async function tryScheduleMinioRetry(minioId, source) {
+async function tryScheduleMinioRetry(minioId, source, errorMessage = null) {
     if (!AUTO_RETRY_SOURCES.includes(source)) {
         __log.debug(`[${minioId}] Minio FAILED source(${source ?? 'unknown'}) is not auto retryable.`);
         return;
@@ -191,7 +193,11 @@ async function tryScheduleMinioRetry(minioId, source) {
         __log.info(`[${minioId}] Minio origin uri is not auto retryable: ${minioInfo.originUri}`);
         return;
     }
-    await scheduleMinioRetry(minioId);
+    await scheduleMinioRetry(minioId, {
+        lastError: errorMessage ? sanitizeAlertSummary(errorMessage) : null,
+        lastStage: source || null,
+        minioInfo
+    });
 }
 
 /**
@@ -212,26 +218,38 @@ function isAutoRetryProtocol(originUri) {
  * @param {number} minioId - MinIO 资源 ID
  * @returns {Promise<void>}
  */
-export async function scheduleMinioRetry(minioId) {
+export async function scheduleMinioRetry(minioId, context = {}) {
     if (pendingRetryTimers.has(minioId)) {
         __log.debug(`[${minioId}] Minio auto retry already scheduled, skip.`);
         return;
     }
     const now = Date.now();
     const record = await loadRetryRecord(minioId);
+    const lastError = context.lastError
+        ? sanitizeAlertSummary(context.lastError)
+        : (record.lastError || null);
+    const lastStage = context.lastStage || record.lastStage || null;
+
     if (record.attempt >= MINIO_RETRY_POLICY.maxAttempts) {
-        const message = `Minio[${minioId}] 自动重试已达最大限制(${MINIO_RETRY_POLICY.maxAttempts})，请手动介入处理`;
+        const minioInfo = context.minioInfo || await videoMinioRep.selectOneById(minioId).catch(() => null);
+        const errorSummary = lastError || sanitizeAlertSummary(minioInfo?.errorMessage || '');
+        const message = `Minio[${minioId}] 自动重试已达最大限制(${MINIO_RETRY_POLICY.maxAttempts})${errorSummary ? `：${errorSummary}` : '，请手动介入处理'}`;
         __log.warn(message);
         pushNotification({
-            event: 'media-minio',
+            event: NOTIFICATION_EVENT.MEDIA_MINIO,
             title: 'MinIO 重试超限告警',
             message,
             extra: {
                 action: 'retry-exceeded',
-                level: 'warn',
+                level: NOTIFICATION_LEVEL.WARN,
+                stage: lastStage || 'minio-retry',
+                errorCode: 'RETRY_EXCEEDED',
                 minioId,
+                videoId: minioInfo?.videoId ?? null,
+                typeDesc: MEDIA_TYPE_DESCRIPTION[minioInfo?.type] ?? null,
                 attempt: record.attempt,
-                maxAttempts: MINIO_RETRY_POLICY.maxAttempts
+                maxAttempts: MINIO_RETRY_POLICY.maxAttempts,
+                errorSummary: errorSummary || null
             }
         }, 'MediaMinioService');
         return;
@@ -239,21 +257,28 @@ export async function scheduleMinioRetry(minioId) {
     // 时间上限：自首次排期起算，与次数上限构成双终止条件（谁先到谁生效）
     const deadline = record.deadline ?? now + MINIO_RETRY_POLICY.maxRetryWindowMs;
     if (now >= deadline) {
-        const message = `Minio[${minioId}] 自动重试已超最大窗口时间(${MINIO_RETRY_POLICY.maxRetryWindowMs}ms)，请手动介入处理`;
+        const minioInfo = context.minioInfo || await videoMinioRep.selectOneById(minioId).catch(() => null);
+        const errorSummary = lastError || sanitizeAlertSummary(minioInfo?.errorMessage || '');
+        const message = `Minio[${minioId}] 自动重试已超最大窗口时间(${MINIO_RETRY_POLICY.maxRetryWindowMs}ms)${errorSummary ? `：${errorSummary}` : '，请手动介入处理'}`;
         __log.warn(message);
         pushNotification({
-            event: 'media-minio',
+            event: NOTIFICATION_EVENT.MEDIA_MINIO,
             title: 'MinIO 重试超时告警',
             message,
             extra: {
                 action: 'timeout-exceeded',
-                level: 'warn',
+                level: NOTIFICATION_LEVEL.WARN,
+                stage: lastStage || 'minio-retry',
+                errorCode: 'TIMEOUT_EXCEEDED',
                 minioId,
+                videoId: minioInfo?.videoId ?? null,
+                typeDesc: MEDIA_TYPE_DESCRIPTION[minioInfo?.type] ?? null,
                 attempt: record.attempt,
-                maxRetryWindowMs: MINIO_RETRY_POLICY.maxRetryWindowMs
+                maxRetryWindowMs: MINIO_RETRY_POLICY.maxRetryWindowMs,
+                errorSummary: errorSummary || null
             }
         }, 'MediaMinioService');
-        await retryStore.save(minioId, { attempt: record.attempt, dueAt: null, deadline });
+        await retryStore.save(minioId, { attempt: record.attempt, dueAt: null, deadline, lastError, lastStage });
         return;
     }
     const delay = Math.min(
@@ -263,7 +288,7 @@ export async function scheduleMinioRetry(minioId) {
     const dueAt = now + delay;
     // 无论是否处于停机中，都先持久化排期意图；停机时仅跳过进程内定时器，
     // 交由下次启动的恢复扫描接续，避免关闭窗口内新产生的失败丢掉自动重试。
-    await retryStore.save(minioId, { attempt: record.attempt, dueAt, deadline });
+    await retryStore.save(minioId, { attempt: record.attempt, dueAt, deadline, lastError, lastStage });
     if (shuttingDown) {
         __log.info(`[${minioId}] Process is shutting down, persist retry schedule only (next startup will resume it).`);
         return;
@@ -320,7 +345,9 @@ async function executeMinioRetry(minioId) {
         await retryStore.save(minioId, {
             attempt,
             dueAt: null,
-            deadline: record.deadline ?? Date.now() + MINIO_RETRY_POLICY.maxRetryWindowMs
+            deadline: record.deadline ?? Date.now() + MINIO_RETRY_POLICY.maxRetryWindowMs,
+            lastError: record.lastError || null,
+            lastStage: record.lastStage || null
         });
         __log.info(`[${minioId}] Execute minio auto retry, attempt ${attempt}/${MINIO_RETRY_POLICY.maxAttempts}.`);
         // 登记在跑任务，供停机时有限排空观测
@@ -334,11 +361,11 @@ async function executeMinioRetry(minioId) {
         }
         if (!handled) {
             __log.warn(`[${minioId}] Minio still failed after auto retry, reschedule.`);
-            await scheduleMinioRetry(minioId);
+            await scheduleMinioRetry(minioId, { lastStage: 'auto-retry' });
         }
     } catch (err) {
         __log.error(`[${minioId}] Minio auto retry error. Cause: ${err?.message ?? 'Unknown error'}`);
-        await scheduleMinioRetry(minioId);
+        await scheduleMinioRetry(minioId, { lastError: err, lastStage: 'auto-retry' });
     }
 }
 
@@ -447,10 +474,28 @@ export async function resolveStorageUri(uri, videoId, minioLink, minioId, type) 
             };
         }
     } else {
-        const message = `[${videoId}] Cannot resolve video ${typeDesc} uri: ${uri}`;
+        const safeUri = sanitizeAlertSummary(uri, 200);
+        const message = `[${videoId}] Cannot resolve video ${typeDesc} uri: ${safeUri}`;
         __log.warn(message);
-        pushNotification(message);
-        await transitionMinioStatus(minioId, MEDIA_MINIO_STATUS.FAILED, { source: MINIO_STATUS_SOURCE.INGEST });
+        pushNotification({
+            event: NOTIFICATION_EVENT.MEDIA_MINIO,
+            title: '媒体资源地址无法解析告警',
+            message,
+            extra: {
+                action: 'uri-unresolvable',
+                level: NOTIFICATION_LEVEL.WARN,
+                stage: 'ingest',
+                errorCode: 'URI_UNRESOLVABLE',
+                minioId,
+                videoId,
+                typeDesc,
+                errorSummary: `Unsupported protocol for ${typeDesc} uri: ${safeUri}`
+            }
+        }, 'MediaMinioService');
+        await transitionMinioStatus(minioId, MEDIA_MINIO_STATUS.FAILED, {
+            source: MINIO_STATUS_SOURCE.INGEST,
+            errorMessage: `Unsupported protocol: ${protocol}`
+        });
     }
     return null;
 }

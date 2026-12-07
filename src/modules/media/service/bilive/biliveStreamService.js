@@ -2,6 +2,8 @@ import { MEDIA_BILIVE_RECORD_FILE_STATUS, MEDIA_BILIVE_STREAM_EVENT, MEDIA_BILIV
 import biliveStreamRep from '../../repository/bilive/biliveStreamRep.js';
 import { biliveApi } from "./biliveApiService.js";
 import { pushNotification } from "#api/sockets/notification.js";
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
+import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import { createVideo } from "../mediaVideoService.js";
 import biliveFileRep from "../../repository/bilive/biliveFileRep.js";
 import path from 'path';
@@ -168,11 +170,12 @@ async function tryNotifyBiliveStreamChanged(roomId, hostName, title, timestamp, 
         const f = await getPushNotificationWhenBiliveStreamChanged();
         const action = isStarted ? 'started' : 'ended';
         f && pushNotification({
-            event: 'bilive-stream',
+            event: NOTIFICATION_EVENT.BILIVE_STREAM,
             title: `${hostName} ${isStarted ? '开播啦 🔴' : '已下播 ⚪'}`,
             message: title,
             extra: {
                 action,
+                level: NOTIFICATION_LEVEL.INFO,
                 roomId,
                 hostName,
                 title,
@@ -387,5 +390,16 @@ function printAndTryStreamEvenMessage(message, messageType = '') {
 
 function printAndPushNotificationWarnMessage(message) {
     __log.warn(message);
-    pushNotification(message);
+    pushNotification({
+        event: NOTIFICATION_EVENT.BILIVE_STREAM,
+        title: 'B 站直播流记录异常告警',
+        message: sanitizeAlertSummary(message),
+        extra: {
+            action: 'record-anomaly',
+            level: NOTIFICATION_LEVEL.WARN,
+            subType: 'stream',
+            stage: 'bilive-stream',
+            errorSummary: sanitizeAlertSummary(message)
+        }
+    }, 'BiliveStreamService');
 }

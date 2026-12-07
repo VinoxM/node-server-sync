@@ -192,7 +192,9 @@ sqlite:
             `extra` varchar(5000),
             `create_by` varchar(100) NOT NULL,
             `create_time` datetime NOT NULL
-          )
+          );
+          CREATE INDEX `idx_channel_notification_ch_ev_id` ON channel_notification(`channel`, `event`, `id`);
+          CREATE INDEX `idx_channel_notification_ev_id` ON channel_notification(`event`, `id`);
     account:
       - tableName: auth_user
         DDL: |

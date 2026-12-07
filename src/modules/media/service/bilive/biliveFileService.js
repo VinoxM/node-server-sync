@@ -1,5 +1,7 @@
 import path from "path";
 import { pushNotification } from "#api/sockets/notification.js";
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
+import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import { dateFormat } from "#utils/dateUtil.js";
 import { formatFileSize } from "#utils/humanUtil.js";
 import { Tracer } from "#core/infra/tracer.js";
@@ -263,5 +265,17 @@ function tryResolveTime(time) {
 
 function printAndPushNotificationWarnMessage(message) {
     __log.warn(message);
-    pushNotification(message);
+    const errorSummary = sanitizeAlertSummary(message);
+    pushNotification({
+        event: NOTIFICATION_EVENT.BILIVE_STREAM,
+        title: 'B 站直播录制文件异常告警',
+        message: errorSummary,
+        extra: {
+            action: 'record-anomaly',
+            level: NOTIFICATION_LEVEL.WARN,
+            subType: 'file',
+            stage: 'bilive-file',
+            errorSummary
+        }
+    }, 'BiliveFileService');
 }

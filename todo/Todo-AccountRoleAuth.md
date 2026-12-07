@@ -344,4 +344,4 @@ node-server/
   - [x] 验证 PAT/MCP 运行期实时交集裁切：管理员签发运维 PAT 后被移除 `admin` 角色，其 PAT 立即失去运维权限且在聚合网关 `/mcp` 中自动隐藏运维工具，但个人 Todo 权限不受影响；
   - [x] 验证 `/auth/admin/rbacMeta` 返回完整角色描述与能力清单，`/auth/admin/updateUserRoles` 拒绝移除最后一名 `admin`。
 - [x] **3.3** 全量回归既有单测 `test/mcpFramework.test.js`、`test/magicBookTodoMcp.test.js`、`test/magicBookDeviceSession.test.js`、`test/magicBookTodoVscode.test.js`。
-- [ ] **3.4** 部署并配置 `auth.adminUsers` 后，验证 `node-manage` 登录与 `/mcp` 端到端联调（待联调）。
+- [x] **3.4** 部署并配置 `auth.adminUsers` 后，验证 `node-manage` 登录与 `/mcp` 端到端联调（已确认 `node-manage` 登录、后台接口与 `/mcp` 聚合网关 `todo_list_tabs` 均正常）。

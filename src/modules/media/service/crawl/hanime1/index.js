@@ -1,4 +1,5 @@
 import { pushNotification } from "#api/sockets/notification.js";
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 import { crawlerBrowser } from "#core/instance/crawlerBrowser.js";
 import { checkVideoFilterRules } from "#modules/media/service/mediaFilterService.js";
 import { getCrawlPushNotificationWithCover, getEnableCrawlPushNotification } from "#modules/media/service/mediaOptionsService.js";
@@ -88,12 +89,13 @@ export async function flushHanime1() {
     if (created.length > 0 && enablePush) {
         __log.info(`[Crawl Hanime1] Created videos:`, created.length);
         await pushNotification({
-            event: 'media-crawl',
+            event: NOTIFICATION_EVENT.MEDIA_CRAWL,
             title: 'Hanime1 视频抓取入库',
             message: `成功抓取并入库 ${created.length} 部新视频`,
             extra: {
                 source: 'hanime1',
                 action: 'created',
+                level: NOTIFICATION_LEVEL.SUCCESS,
                 count: created.length,
                 videos: created
             }

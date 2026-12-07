@@ -1,8 +1,11 @@
+import { NOTIFICATION_CHANNEL, NOTIFICATION_EVENT } from '../constants/notificationConst.js';
+import { safeSerializeExtra } from '../utils/notificationUtil.js';
+
 const dbName = 'socket';
-const defaultChannel = "__default_channel";
+const defaultChannel = NOTIFICATION_CHANNEL.DEFAULT;
 
 /**
- * 频道通知消息数据访问仓库
+ * 频道通知消息数据访问仓库 (`socket.db -> channel_notification`)
  */
 export default {
     /**
@@ -12,20 +15,28 @@ export default {
      * @param {string} [data.event] - 事件类型（缺省为 `message`）
      * @param {string} [data.title] - 消息标题摘要
      * @param {string} [data.message] - 通知消息正文
-     * @param {string|object} [data.extra] - 附加扩展信息 (如 JSON 字符串或对象)
+     * @param {string|object} [data.extra] - 附加扩展信息 (自动安全序列化并防超长截断)
      * @param {string} [data.createBy] - 发送者/创建人标识
      * @returns {Promise<{ lastId: number, createTime: Date }>} 插入成功返回自增 ID 与创建时间
      */
     insertNotification: async ({ channel, event, title, message, extra, createBy }) => {
         const sql = "INSERT INTO channel_notification(channel, event, title, message, extra, create_by, create_time) VALUES(?,?,?,?,?,?,?)";
         const createTime = new Date();
-        const extraStr = typeof extra === 'object' && extra !== null ? JSON.stringify(extra) : (extra || null);
-        const params = [channel || defaultChannel, event || 'message', title || null, message || null, extraStr, createBy, createTime];
+        const extraStr = safeSerializeExtra(extra);
+        const params = [
+            channel || defaultChannel,
+            event || NOTIFICATION_EVENT.MESSAGE,
+            title || null,
+            message || null,
+            extraStr,
+            createBy,
+            createTime
+        ];
         return __sqliteDB.insert(sql, params, null, dbName).then(({ lastId }) => ({ lastId, createTime }));
     },
 
     /**
-     * 分页/增量查询指定频道与全局默认频道的历史通知消息
+     * 分页/增量查询指定频道与全局默认频道的历史通知消息（面向 WebSocket 增量补拉）
      * @param {Object} query - 查询条件
      * @param {string} [query.channel] - 频道名称
      * @param {number} query.lastId - 增量起始 ID 游标 (查询 id > lastId 的记录)
@@ -50,6 +61,44 @@ export default {
             sql += " DESC limit 0,?) ORDER BY ID";
             params.push(limit);
         }
+        return __sqliteDB.selectAll(sql, params, null, dbName);
+    },
+
+    /**
+     * 面向运维排查与 MCP 的倒序通知查询（命中 idx_channel_notification_ch_ev_id / idx_channel_notification_ev_id 索引）
+     * @param {{ channel?: string, event?: string, sinceTime?: Date|string|null, limit?: number }} [query={}]
+     * @returns {Promise<QueryResult<{ id: number, channel: string, event: string, title: string, message: string, extra: string, createBy: string, createTime: string }>>}
+     */
+    selectRecentNotifications: ({ channel, event, sinceTime, limit = 50 } = {}) => {
+        let sql = "SELECT id, channel, event, title, message, extra, create_by AS createBy, create_time AS createTime FROM channel_notification";
+        const conditions = [];
+        const params = [];
+
+        if (channel && channel !== 'all') {
+            if (channel === defaultChannel) {
+                conditions.push("channel = ?");
+                params.push(defaultChannel);
+            } else {
+                conditions.push("channel IN (?, ?)");
+                params.push(channel, defaultChannel);
+            }
+        }
+        if (event) {
+            conditions.push("event = ?");
+            params.push(event);
+        }
+        if (sinceTime) {
+            conditions.push("create_time >= ?");
+            params.push(sinceTime instanceof Date ? sinceTime : new Date(sinceTime));
+        }
+
+        if (conditions.length > 0) {
+            sql += ` WHERE ${conditions.join(' AND ')}`;
+        }
+        const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 1000);
+        sql += " ORDER BY id DESC LIMIT ?";
+        params.push(safeLimit);
+
         return __sqliteDB.selectAll(sql, params, null, dbName);
     }
 };

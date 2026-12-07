@@ -3,6 +3,7 @@ import * as k8s from '@kubernetes/client-node';
 import yaml from 'yaml';
 import { Worker } from 'worker_threads';
 import { pushNotification } from "#api/sockets/notification.js";
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 
 const DEFAULT_CONFIG_MAP_NAME = 'node-server-extra-config';
 
@@ -83,11 +84,12 @@ export class K8SApplicationContext extends ApplicationContext {
                 this_.#mergeConfiguration(message.data);
                 this_.refreshContext();
                 pushNotification({
-                    event: 'system-config',
+                    event: NOTIFICATION_EVENT.SYSTEM_CONFIG,
                     title: 'K3S 系统配置热更新',
                     message: 'K3S ConfigMap 变更已生效并重新加载系统上下文',
                     extra: {
                         action: 'reloaded',
+                        level: NOTIFICATION_LEVEL.INFO,
                         component: 'k3s-watcher'
                     }
                 }, 'K3sWatcher');

@@ -9,6 +9,8 @@ import authorsRep from '../repository/authorsRep.js';
 import { generateUUID } from '#utils/cryptoUtil.js';
 import { ASYNC_SEQUENCE_EXECUTE_STATUS, executeAsyncTaskChain } from '#core/infra/asyncSequence.js';
 import { pushNotification } from '#api/sockets/notification.js';
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
+import { sanitizeAlertSummary } from '#modules/notification/utils/notificationUtil.js';
 import { getMediaSafelyDeleteStorage, getMediaUploadTimeoutOption } from './mediaOptionsService.js';
 import { removeTask } from './minio/mediaAria2TaskService.js';
 import {
@@ -202,7 +204,20 @@ export async function updateMinioStatus(id, status) {
 }
 
 function notifyUpdateMediaMinioStatusFailed(message, id) {
-    pushNotification(`Update media minio[${id}] status failed: ${message}`);
+    const errorSummary = sanitizeAlertSummary(`Update media minio[${id}] status failed: ${message}`);
+    pushNotification({
+        event: NOTIFICATION_EVENT.MEDIA_MINIO,
+        title: '媒体 MinIO 状态更新失败告警',
+        message: errorSummary,
+        extra: {
+            action: 'status-update-failed',
+            level: NOTIFICATION_LEVEL.WARN,
+            stage: 'manual-status',
+            errorCode: 'STATUS_UPDATE_FAILED',
+            minioId: id,
+            errorSummary
+        }
+    }, 'MediaMinioService');
     __throwMessage(message);
 }
 

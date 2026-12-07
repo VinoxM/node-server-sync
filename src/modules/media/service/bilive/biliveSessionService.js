@@ -1,4 +1,6 @@
 import { pushNotification } from "#api/sockets/notification.js";
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
+import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import { MEDIA_BILIVE_RECORD_EVENT_ARRAY, MEDIA_BILIVE_RECORD_EVENT_TYPE } from "../../constants/mediaConst.js";
 import biliveSessionRep from "../../repository/bilive/biliveSessionRep.js";
 import { getBiliveLatestStreamingId } from "./biliveStreamService.js";
@@ -82,5 +84,17 @@ function tryResolveTime(time) {
 
 function printAndPushNotificationWarnMessage(message) {
     __log.warn(message);
-    pushNotification(message);
+    const errorSummary = sanitizeAlertSummary(message);
+    pushNotification({
+        event: NOTIFICATION_EVENT.BILIVE_STREAM,
+        title: 'B 站直播录制会话异常告警',
+        message: errorSummary,
+        extra: {
+            action: 'record-anomaly',
+            level: NOTIFICATION_LEVEL.WARN,
+            subType: 'session',
+            stage: 'bilive-session',
+            errorSummary
+        }
+    }, 'BiliveSessionService');
 }

@@ -4,6 +4,9 @@ import { importFolderScripts } from '#utils/importUtil.js';
 import { Tracer } from '#core/infra/tracer.js';
 import { ContextSubscribe } from '#core/context/subscribe.js';
 import { SCHEDULE_GROUP } from '#constants/scheduleConst.js';
+import { pushNotification } from '#api/sockets/notification.js';
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
+import { sanitizeAlertSummary } from '#modules/notification/utils/notificationUtil.js';
 
 /**
  * @typedef {import('#types/scheduleTypes.d.ts').ScheduleJobConfig} ScheduleJobConfig
@@ -422,6 +425,27 @@ class ScheduleJob {
                 });
             } else {
                 this.#clearRetryTimer();
+                const errorSummary = sanitizeAlertSummary(ex);
+                const jobTitle = this.#meta?.title || this.#jobName;
+                Promise.resolve(pushNotification({
+                    event: NOTIFICATION_EVENT.SCHEDULE_JOB,
+                    title: `定时任务执行失败 [${jobTitle}]`,
+                    message: errorSummary || `任务 ${this.#jobName} 执行失败（重试 ${attempt}/${maxCount} 后仍失败）`,
+                    extra: {
+                        action: 'failed',
+                        level: NOTIFICATION_LEVEL.ERROR,
+                        stage: 'schedule-run',
+                        errorCode: 'JOB_FAILED',
+                        jobName: this.#jobName,
+                        jobTitle,
+                        attempts: attempt,
+                        maxRetry: maxCount,
+                        durationMs: this.#stats.lastDuration,
+                        errorSummary
+                    }
+                }, 'ScheduleDispatcher')).catch((notifyErr) => {
+                    __log?.warn?.(`[Schedule] Failed to push failure notification for job [${this.#jobName}]:`, notifyErr?.message || notifyErr);
+                });
             }
         }
     }

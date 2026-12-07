@@ -5,6 +5,8 @@ import { GetterContextSubscribe } from '#core/context/subscribe.js';
 import rssSubtitleRep from '#modules/anime/repository/rss/rssSubtitleRep.js';
 import { RSS_SUBTITLE_FILE_STATUS, RSS_SUBTITLE_STATUS } from '#modules/anime/constants/rssSubtitleStatusConst.js';
 import { pushNotification } from '#api/sockets/notification.js';
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
+import { sanitizeAlertSummary } from '#modules/notification/utils/notificationUtil.js';
 import { copyRemoteFileToMinio, removeRemoteFiles } from '#modules/ssh/sshExecutorService.js';
 import rssFontsRep from '#modules/anime/repository/rss/rssFontsRep.js';
 
@@ -414,5 +416,18 @@ async function deleteMinioObject(minioLink) {
 function logAndPushNotification(message, id) {
     const msg = (__isNotBlank(id) ? `[${id}] ` : '') + `${message}`;
     __log.error(msg);
-    pushNotification(msg);
+    const errorSummary = sanitizeAlertSummary(msg);
+    pushNotification({
+        event: NOTIFICATION_EVENT.ANIME_RSS_TASK,
+        title: '番剧字幕上传 MinIO 失败告警',
+        message: errorSummary,
+        extra: {
+            action: 'subtitle-upload-failed',
+            level: NOTIFICATION_LEVEL.ERROR,
+            stage: 'subtitle-upload',
+            errorCode: 'MINIO_CLIENT_NOT_READY',
+            ...(id !== undefined && id !== null ? { subtitleId: id } : {}),
+            errorSummary
+        }
+    }, 'RssSubtitleService');
 }

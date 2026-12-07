@@ -1,4 +1,5 @@
 import { pushNotification } from "#api/sockets/notification.js";
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 import { kuroGameSignAll } from "#modules/kuro/service/kuroService.js";
 import { SCHEDULE_GROUP } from "#constants/scheduleConst.js";
 import { defineScheduleJob } from "#utils/defineUtil.js";
@@ -23,12 +24,12 @@ export default defineScheduleJob({
         const { handleCount, errorCount } = data;
         __log.info(`[Kuro MC Sign] 签到成功${handleCount - errorCount}个, 失败${errorCount}个`);
         pushNotification({
-            event: 'kuro-game-sign',
+            event: NOTIFICATION_EVENT.KURO_GAME_SIGN,
             title: '库洛游戏每日自动签到',
             message: `签到成功 ${handleCount - errorCount} 个, 失败 ${errorCount} 个`,
             extra: {
                 action: 'sign-report',
-                level: errorCount > 0 ? 'warn' : 'success',
+                level: errorCount > 0 ? NOTIFICATION_LEVEL.WARN : NOTIFICATION_LEVEL.SUCCESS,
                 ...data
             }
         }, 'Schedule');

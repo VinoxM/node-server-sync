@@ -6,6 +6,8 @@ import aria2TaskRep from "../repository/aria2TaskRep.js";
 import videoMinioRep from "../repository/videoMinioRep.js";
 import { removeRemoteFiles } from "#modules/ssh/sshExecutorService.js";
 import { pushNotification } from "#api/sockets/notification.js";
+import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
+import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import {
     addTask,
     pauseOrResumeTask,
@@ -262,7 +264,20 @@ export async function handleAria2DownloadComplete(gid) {
     if (!minioInfo) {
         const msg = `Update aria2 task[${gid}] complete failed: Get task's minio[${task.minioId}] info failed.`;
         __log.error(msg);
-        pushNotification(msg);
+        pushNotification({
+            event: NOTIFICATION_EVENT.MEDIA_MINIO,
+            title: 'Aria2 完成回调缺失 MinIO 记录告警',
+            message: sanitizeAlertSummary(msg),
+            extra: {
+                action: 'aria2-minio-missing',
+                level: NOTIFICATION_LEVEL.ERROR,
+                stage: 'aria2-complete',
+                errorCode: 'MINIO_NOT_FOUND',
+                gid,
+                minioId: task.minioId,
+                errorSummary: sanitizeAlertSummary(msg)
+            }
+        }, 'MediaTaskService');
         return { accepted: false, reason: 'minio_not_found' };
     }
     if (minioInfo.status === MEDIA_MINIO_STATUS.COMPLETE || minioInfo.status === MEDIA_MINIO_STATUS.REMOVED) {
