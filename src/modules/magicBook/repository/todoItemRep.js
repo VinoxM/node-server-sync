@@ -139,5 +139,36 @@ export default {
         const sql = `SELECT COUNT(1) AS count FROM todo_items WHERE uid = ? AND is_deleted = 0`;
         const res = await getExecutor(tx).selectOne(sql, [uid]);
         return res?.count ? Number(res.count) : 0;
+    },
+
+    /**
+     * 查询指定用户的活跃待办条目（支持按 tabId、isDone、priority 过滤，按 rank 升序）
+     * @param {number} uid
+     * @param {{ tabId?: string, isDone?: 0|1, priority?: number }} [filter={}]
+     * @param {any} [tx]
+     */
+    selectActiveItems: (uid, filter = {}, tx) => {
+        let sql = `SELECT id, tab_id AS tabId, title, note, is_done AS isDone, `
+            + `priority, rank, done_time AS doneTime, client_version AS clientVersion, `
+            + `client_timestamp AS clientTimestamp, update_time AS updateTime, create_time AS createTime `
+            + `FROM todo_items `
+            + `WHERE uid = ? AND is_deleted = 0 `;
+        const params = [uid];
+
+        if (filter.tabId) {
+            sql += `AND tab_id = ? `;
+            params.push(filter.tabId);
+        }
+        if (filter.isDone === 0 || filter.isDone === 1) {
+            sql += `AND is_done = ? `;
+            params.push(filter.isDone);
+        }
+        if (filter.priority === 0 || filter.priority === 1 || filter.priority === 2) {
+            sql += `AND priority = ? `;
+            params.push(filter.priority);
+        }
+
+        sql += `ORDER BY rank ASC, id ASC`;
+        return getExecutor(tx).selectAll(sql, params);
     }
 };

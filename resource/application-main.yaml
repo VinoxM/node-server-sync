@@ -26,6 +26,7 @@ api:
     needToken:
       - /magic-book/vault/envelope
       - /magic-book/vault/import
+      - /mcp/todo
   ipBlocker:
     enable: true
     maxInterval: 1000 * 60
@@ -36,6 +37,7 @@ api:
       - /media/*
       - /anime/*
       - /magic-book/*
+      - /mcp/*
       - /schedule/getJobSnapshots
 sse:
   disabled:
