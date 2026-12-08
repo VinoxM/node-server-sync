@@ -148,4 +148,4 @@ node-server/
   - [x] 验证管理员降权为 `user` 后，既有 `ops` PAT 立即失去 `/mcp/ops` 访问权（403）并在 `/mcp` 中隐藏 `ops_*`；
   - [x] 验证 `trigger_job` / `control_job` 对不存在任务名的友好业务报错与防误操作校验。
 - [x] **3.3** 全量回归既有单测 `test/mcpFramework.test.js`、`test/magicBookTodoMcp.test.js`、`test/accountRbacAuth.test.js`、`test/notificationObservability.test.js`、`test/magicBookDeviceSession.test.js`、`test/magicBookTodoVscode.test.js`。
-- [ ] **3.4** 使用 `client-manage` 签发含 `ops:*` Scope 的 PAT，重启部署 `node-server` 后通过 MCP 客户端实测 `/mcp` 与 `/mcp/ops`（待联调）。
+- [x] **3.4** 使用 `client-manage` / `client-account` 签发含 `ops:*` Scope 的 PAT，重启部署 `node-server` 后通过 MCP 客户端实测 `/mcp` 与 `/mcp/ops`（已验证通过）。

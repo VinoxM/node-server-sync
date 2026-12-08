@@ -227,4 +227,4 @@ node-server/
   - [x] 验证 `pushNotification` 在 `Tracer.run` 内自动注入 `traceId` 与默认 `level`；
   - [x] 验证 `queryNotifications` 按 `event`、`levels`、`traceId`、`keyword` 倒序检索；
   - [x] 对 `channel_notification` 关键查询执行 `EXPLAIN QUERY PLAN` 确认命中新增索引。
-- [ ] **4.3** 验证 `magic-book` 桌面端 WebSocket 通知卡片展示兼容性（待联调）。
+- [x] **4.3** 验证 `magic-book` 桌面端 WebSocket 通知卡片展示兼容性（已验证通过）。

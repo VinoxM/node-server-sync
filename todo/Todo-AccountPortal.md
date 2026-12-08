@@ -148,4 +148,4 @@ node-server/
   - [x] 验证 `/auth/sessions/list` 不泄露原始 `tokenHash`、准确标记 `is_current`；
   - [x] 验证 `/auth/sessions/revoke` 防跨用户越权踢出，`/auth/sessions/revokeOthers` 保留当前会话并清除其他端会话。
 - [x] **3.3** 全量回归既有单测 `test/accountRbacAuth.test.js`、`test/opsMcp.test.js`、`test/magicBookTodoMcp.test.js`、`test/notificationObservability.test.js`、`test/mcpFramework.test.js`、`test/magicBookDeviceSession.test.js`、`test/magicBookTodoVscode.test.js`。
-- [ ] **3.4** 线上 K3s ConfigMap 补充 `client-account` 配置并与 `node-account` 完成端到端联调（待联调）。
+- [x] **3.4** 线上 K3s ConfigMap 补充 `client-account` 配置并与 `node-account` 完成端到端联调（已验证通过）。
