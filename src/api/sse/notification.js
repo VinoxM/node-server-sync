@@ -52,6 +52,10 @@ export default defineSSEChannel({
         }
 
         const access = await resolveUserAccess(uid);
+        if (!access.exists || !access.isActive) {
+            client.close();
+            return;
+        }
         const items = await getAccessibleNotifications({
             uid,
             permissions: access.permissions,
@@ -86,6 +90,11 @@ export default defineSSEChannel({
         }
 
         const { scopeType, scopeValue } = opts;
+        const access = await resolveUserAccess(uid);
+        if (!access.exists || !access.isActive) {
+            client.close();
+            return false;
+        }
         if (scopeType === NOTIFICATION_SCOPE_TYPE.BROADCAST) {
             return true;
         }
@@ -93,7 +102,6 @@ export default defineSSEChannel({
             return Number(scopeValue) === uid;
         }
         if (scopeType === NOTIFICATION_SCOPE_TYPE.PERMISSION) {
-            const access = await resolveUserAccess(uid);
             return hasAllPermissions(access.permissions, scopeValue);
         }
         return false;

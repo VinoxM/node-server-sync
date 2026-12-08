@@ -339,8 +339,11 @@ export async function verifyApiToken(rawToken, clientIp = '') {
         return null;
     }
 
-    // 与用户当前最新角色权限取交集：用户被降权后，存量 PAT 自动裁切已失去的权限
+    // 与用户当前账号状态及最新角色权限取交集：用户被禁用/硬删后 PAT 立即无效，降权后自动裁切权限
     const access = await resolveUserAccess(record.uid);
+    if (!access.exists || !access.isActive) {
+        return null;
+    }
     const effectiveScopes = intersectScopesWithPermissions(record.scopes, access.permissions);
 
     // 异步节流回写 last_used_time 与来源 IP，不阻塞主请求

@@ -1,28 +1,52 @@
+import accountRep from '../repository/accountRep.js';
 import userRoleRep from '../repository/userRoleRep.js';
+import { resolveDisplayName, USER_STATUS } from '../constants/accountConst.js';
 import { USER_ROLE } from '../constants/roleConst.js';
 import { resolvePermissionsFromRoles } from '../utils/rbacUtil.js';
 
-/** 用户角色与权限短缓存 TTL (30s，角色变更时即时失效) */
+/** 用户账号状态与角色权限短缓存 TTL (30s，角色/状态/资料变更时即时失效) */
 const USER_ACCESS_CACHE_TTL_MS = 30 * 1000;
 
-/** @type {Map<number, { value: { uid: number, roles: string[], permissions: string[], hasWildcard: boolean, isAdmin: boolean }, expiresAt: number }>} */
+/**
+ * @typedef {{
+ *   uid: number,
+ *   exists: boolean,
+ *   status: string,
+ *   isActive: boolean,
+ *   uname: string,
+ *   nickname: string,
+ *   displayName: string,
+ *   roles: string[],
+ *   permissions: string[],
+ *   hasWildcard: boolean,
+ *   isAdmin: boolean
+ * }} ResolvedUserAccess
+ */
+
+/** @type {Map<number, { value: ResolvedUserAccess, expiresAt: number }>} */
 const userAccessCache = new Map();
 
 /**
- * 解析指定用户当前实时的角色列表与展开后的有效权限集合（带 30s 短缓存）
- * 存量用户在 user_roles 中无记录时默认拥有 ['user'] 基准角色
+ * 解析指定用户当前实时的账号存在性、启用状态、展示资料、角色列表与有效权限集合（带 30s 短缓存）
+ * 存量有效用户在 user_roles 中无记录时默认拥有 ['user'] 基准角色；
+ * 已硬删除用户返回 exists=false, isActive=false；已禁用用户返回 exists=true, isActive=false。
  * @param {number} uid
- * @returns {Promise<{ uid: number, roles: string[], permissions: string[], hasWildcard: boolean, isAdmin: boolean }>}
+ * @returns {Promise<ResolvedUserAccess>}
  */
 export async function resolveUserAccess(uid) {
     const numUid = Number(uid);
     if (!Number.isFinite(numUid) || numUid <= 0) {
-        const fallback = resolvePermissionsFromRoles([]);
         return {
             uid: numUid || 0,
-            roles: fallback.roles,
-            permissions: fallback.permissions,
-            hasWildcard: fallback.hasWildcard,
+            exists: false,
+            status: 'deleted',
+            isActive: false,
+            uname: '',
+            nickname: '',
+            displayName: '',
+            roles: [],
+            permissions: [],
+            hasWildcard: false,
             isAdmin: false
         };
     }
@@ -37,10 +61,51 @@ export async function resolveUserAccess(uid) {
         };
     }
 
-    const dbRoles = await userRoleRep.selectRolesByUid(numUid);
+    const [user, dbRoles] = await Promise.all([
+        accountRep.selectById(numUid),
+        userRoleRep.selectRolesByUid(numUid)
+    ]);
+
+    if (!user) {
+        const missing = {
+            uid: numUid,
+            exists: false,
+            status: 'deleted',
+            isActive: false,
+            uname: '',
+            nickname: '',
+            displayName: '',
+            roles: [],
+            permissions: [],
+            hasWildcard: false,
+            isAdmin: false
+        };
+        userAccessCache.set(numUid, {
+            value: missing,
+            expiresAt: now + USER_ACCESS_CACHE_TTL_MS
+        });
+        return {
+            ...missing,
+            roles: [],
+            permissions: []
+        };
+    }
+
+    const status = user.status || USER_STATUS.ACTIVE;
+    const isActive = status === USER_STATUS.ACTIVE;
+    const uname = String(user.uname || '').trim();
+    const nickname = resolveDisplayName(user.nickname, uname);
+    const displayName = resolveDisplayName(nickname, uname);
     const resolved = resolvePermissionsFromRoles(dbRoles);
+
     const value = {
         uid: numUid,
+        exists: true,
+        status,
+        isActive,
+        uname,
+        nickname,
+        displayName,
         roles: resolved.roles,
         permissions: resolved.permissions,
         hasWildcard: resolved.hasWildcard,
@@ -60,7 +125,7 @@ export async function resolveUserAccess(uid) {
 }
 
 /**
- * 清理进程内用户权限缓存（角色调整或单元测试时调用）
+ * 清理进程内用户状态与权限缓存（角色/状态/资料调整或单元测试时调用）
  * @param {number} [uid] - 省略时清空全部缓存
  */
 export function invalidateUserAccessCache(uid) {

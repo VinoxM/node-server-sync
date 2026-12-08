@@ -2,6 +2,13 @@ import crypto from 'node:crypto';
 import accountRep from '#modules/account/repository/accountRep.js';
 import userRoleRep from '#modules/account/repository/userRoleRep.js';
 import {
+    USER_STATUS,
+    VALID_USER_STATUSES,
+    normalizeAndValidateNickname,
+    normalizeAndValidateUname,
+    resolveDisplayName
+} from '#modules/account/constants/accountConst.js';
+import {
     CLIENT_REQUIRED_PERMISSIONS,
     PERMISSION,
     PERMISSION_DEFINITIONS,
@@ -131,28 +138,26 @@ export async function registerAccount(uname, password) {
 
 /**
  * 管理员在后台创建新用户：服务端生成 12 位一次性随机初始密码并按客户端同款算法哈希入库
+ * 新用户默认将 nickname 设置为与 uname 一致
  * @param {string} rawUname
  * @param {{ roles?: string[] }} [options]
- * @returns {Promise<{ uid: number, uname: string, roles: string[], initialPassword: string }>}
+ * @returns {Promise<{ uid: number, uname: string, nickname: string, displayName: string, roles: string[], initialPassword: string }>}
  */
 export async function createAccountByAdmin(rawUname, { roles } = {}) {
-    const uname = typeof rawUname === 'string' ? rawUname.trim() : '';
-    if (uname.length < 2 || uname.length > 64 || /[\s\x00-\x1f]/.test(uname)) {
-        __throwMessage('Invalid username (2-64 chars, no whitespace).', -1, 400);
-    }
+    const uname = normalizeAndValidateUname(rawUname);
 
     const finalRoles = roles !== undefined && roles !== null
         ? validateAssignableRoles(roles)
         : [USER_ROLE.USER];
 
-    const exists = await accountRep.userExists(uname);
-    if (exists) {
+    const existing = await accountRep.selectByUnameIgnoreCase(uname);
+    if (existing) {
         __throwMessage('User already exists.', -1, 400);
     }
 
     const initialPassword = generateInitialPassword(INITIAL_PASSWORD_LENGTH);
     const passwordHash = hashClientPassword(initialPassword);
-    const rows = await accountRep.insertOne(uname, passwordHash);
+    const rows = await accountRep.insertOne(uname, passwordHash, uname);
     if (rows !== 1) {
         __throwMessage('User already exists.', -1, 400);
     }
@@ -169,10 +174,13 @@ export async function createAccountByAdmin(rawUname, { roles } = {}) {
 
     invalidateUserAccessCache(uid);
     const resolved = resolvePermissionsFromRoles(finalRoles);
+    const nickname = resolveDisplayName(created.nickname, created.uname);
 
     return {
         uid,
         uname: created.uname,
+        nickname,
+        displayName: nickname,
         roles: resolved.roles,
         initialPassword
     };
@@ -231,7 +239,36 @@ export async function resetUserPasswordByAdmin(operatorUid, targetUid) {
 }
 
 /**
- * 重置/修改用户密码
+ * 按 uid 重置/修改用户密码（解耦 uname，避免改名后旧会话改密失败）
+ * @param {number} uid
+ * @param {string} password - 原密码密文
+ * @param {string} newPassword - 新密码密文
+ * @returns {Promise<void>}
+ */
+export async function resetPasswordByUid(uid, password, newPassword) {
+    const numUid = Number(uid);
+    if (!Number.isInteger(numUid) || numUid <= 0) {
+        __throwMessage('Permission denied.', -401, 401);
+    }
+    const user = await accountRep.selectByIdWithPassword(numUid);
+    if (!user || user.password !== password) {
+        __throwMessage('Password incorrect.', -1);
+    }
+    if (password === newPassword) {
+        __throwMessage('The new password cannot be the same as the old password.', -1);
+    }
+    const rows = await accountRep.updatePasswordById(user.id, newPassword);
+    if (rows === 0) {
+        __throwMessage('Update password error.', -1);
+    } else {
+        await deleteTokenByUid(user.id);
+        await clearAllDeviceTokensForUid(user.id);
+        disconnectNotificationStreams({ uid: user.id });
+    }
+}
+
+/**
+ * 重置/修改用户密码（兼容旧按 uname 签名）
  * @param {string} uname - 用户名
  * @param {string} password - 原密码密文
  * @param {string} newPassword - 新密码密文
@@ -240,20 +277,10 @@ export async function resetUserPasswordByAdmin(operatorUid, targetUid) {
  */
 export async function resetPassword(uname, password, newPassword) {
     const user = await accountRep.selectByUname(uname);
-    if (!user || user.password !== password) {
+    if (!user) {
         __throwMessage('Password incorrect.', -1);
     }
-    if (password === newPassword) {
-        __throwMessage('The new password cannot be the same as the old password.', -1);
-    }
-    const rows = await accountRep.updatePasswordByUname(uname, newPassword);
-    if (rows === 0) {
-        __throwMessage('Update password error.', -1);
-    } else {
-        await deleteTokenByUid(user.id);
-        await clearAllDeviceTokensForUid(user.id);
-        disconnectNotificationStreams({ uid: user.id });
-    }
+    return resetPasswordByUid(user.id, password, newPassword);
 }
 
 /**
@@ -283,6 +310,9 @@ export async function userLogin(uname, password, clientId, loginMeta = {}) {
     const userInfo = await accountRep.selectByUname(uname);
     if (!userInfo) {
         __throwMessage('User not exists.', -1);
+    }
+    if (userInfo.status && userInfo.status !== USER_STATUS.ACTIVE) {
+        __throwMessage('Account is disabled.', -403, 403);
     }
     if (userInfo?.password !== password) {
         __throwMessage('Password incorrect.', -1);
@@ -369,13 +399,46 @@ export async function getMyAccess(uid, clientId = '') {
             };
         });
 
+    const nickname = resolveDisplayName(user.nickname, user.uname);
     return {
         uid: user.id,
         uname: user.uname,
+        nickname,
+        displayName: nickname,
+        status: user.status || USER_STATUS.ACTIVE,
         client_id: clientId || '',
         roles,
         permissions,
         has_wildcard: access.hasWildcard
+    };
+}
+
+/**
+ * 当前已登录用户自助修改展示昵称（仅更新 nickname，不影响登录名、会话或 PAT）
+ * @param {number} uid
+ * @param {{ nickname?: string|null }} [payload={}]
+ * @returns {Promise<{ uid: number, uname: string, nickname: string, displayName: string }>}
+ */
+export async function updateMyProfile(uid, payload = {}) {
+    const numUid = Number(uid);
+    if (!Number.isInteger(numUid) || numUid <= 0) {
+        __throwMessage('Permission denied.', -401, 401);
+    }
+    const user = await accountRep.selectById(numUid);
+    if (!user) {
+        __throwMessage('User not found.', -1, 404);
+    }
+    const nextNickname = normalizeAndValidateNickname(payload?.nickname, user.uname);
+    const rows = await accountRep.updateNicknameById(numUid, nextNickname);
+    if (rows === 0) {
+        __throwMessage('Failed to update profile.', -1, 500);
+    }
+    invalidateUserAccessCache(numUid);
+    return {
+        uid: user.id,
+        uname: user.uname,
+        nickname: nextNickname,
+        displayName: resolveDisplayName(nextNickname, user.uname)
     };
 }
 
@@ -425,7 +488,9 @@ export async function bootstrapAccountRoles({ notify } = {}) {
             : []);
 
     const granted = [];
-    if (adminUnames.length > 0) {
+    const existingAdminCount = await userRoleRep.countByRole(USER_ROLE.ADMIN);
+    // 仅在首次冷启动系统尚无管理员时按 auth.adminUsers 授予初始管理员，避免旧管理员改名/硬删释放用户名后重启误提权
+    if (existingAdminCount === 0 && adminUnames.length > 0) {
         const matchedUsers = await accountRep.selectIdsByUnames(adminUnames);
         for (const user of matchedUsers) {
             const added = await userRoleRep.grantRoleIfAbsent(user.id, USER_ROLE.ADMIN);
@@ -542,13 +607,255 @@ export async function listUsersWithRoles() {
     }
 
     return {
-        users: users.map((u) => ({
-            id: u.id,
-            uname: u.uname,
-            roles: normalizeRoles(rolesMap.get(Number(u.id))),
-            create_time: u.createTime,
-            update_time: u.updateTime
-        }))
+        users: users.map((u) => {
+            const nickname = resolveDisplayName(u.nickname, u.uname);
+            return {
+                id: u.id,
+                uname: u.uname,
+                nickname,
+                displayName: nickname,
+                status: u.status || USER_STATUS.ACTIVE,
+                disabledAt: u.disabledAt || null,
+                roles: normalizeRoles(rolesMap.get(Number(u.id))),
+                create_time: u.createTime,
+                update_time: u.updateTime
+            };
+        })
+    };
+}
+
+/**
+ * 校验管理员对目标非管理员用户的操作权限（禁止操作自己、目标不存在 404、实时查库禁止操作 admin）
+ * @param {number} operatorUid
+ * @param {number} targetUid
+ * @param {string} actionLabel
+ */
+async function assertAdminTargetNonAdmin(operatorUid, targetUid, actionLabel) {
+    const opUid = Number(operatorUid);
+    const uid = Number(targetUid);
+    if (!Number.isInteger(opUid) || opUid <= 0) {
+        __throwMessage('Permission denied.', -401, 401);
+    }
+    if (!Number.isInteger(uid) || uid <= 0) {
+        __throwMessage('Valid uid is required.', -1, 400);
+    }
+    if (opUid === uid) {
+        __throwMessage(`Forbidden: cannot ${actionLabel} your own account via admin endpoint.`, -403, 403);
+    }
+    const user = await accountRep.selectById(uid);
+    if (!user) {
+        __throwMessage('User not found.', -1, 404);
+    }
+    const targetRoles = normalizeRoles(await userRoleRep.selectRolesByUid(uid));
+    if (targetRoles.includes(USER_ROLE.ADMIN)) {
+        __throwMessage(`Forbidden: cannot ${actionLabel} an admin account.`, -403, 403);
+    }
+    return { opUid, uid, user };
+}
+
+/**
+ * 管理员禁用或启用非管理员用户
+ * 禁用时：强踢全端会话、清空设备 Token、断开 SSE、失效 RBAC/PAT 缓存（PAT 禁用期间失效，恢复启用自动恢复）
+ * @param {number} operatorUid
+ * @param {number} targetUid
+ * @param {string} rawStatus
+ */
+export async function setUserStatusByAdmin(operatorUid, targetUid, rawStatus) {
+    const nextStatus = typeof rawStatus === 'string' ? rawStatus.trim().toLowerCase() : '';
+    if (!VALID_USER_STATUSES.includes(nextStatus)) {
+        __throwMessage('Invalid status (must be active or disabled).', -1, 400);
+    }
+
+    const { opUid, uid, user } = await assertAdminTargetNonAdmin(operatorUid, targetUid, 'change status of');
+    const disabledAt = nextStatus === USER_STATUS.DISABLED ? new Date() : null;
+
+    const rows = await accountRep.updateStatusById(uid, nextStatus, disabledAt);
+    if (rows === 0) {
+        __throwMessage('Failed to update user status.', -1, 500);
+    }
+
+    invalidateUserAccessCache(uid);
+    invalidateApiTokenCacheByUid(uid);
+
+    if (nextStatus === USER_STATUS.DISABLED) {
+        await deleteTokenByUid(uid);
+        await clearAllDeviceTokensForUid(uid);
+        disconnectNotificationStreams({ uid });
+    }
+
+    __log?.info?.('[AccountAudit] Admin updated user status:', {
+        operatorUid: opUid,
+        targetUid: uid,
+        targetUname: user.uname,
+        status: nextStatus
+    });
+
+    const nickname = resolveDisplayName(user.nickname, user.uname);
+    return {
+        uid,
+        uname: user.uname,
+        nickname,
+        displayName: nickname,
+        status: nextStatus,
+        disabledAt: disabledAt ? disabledAt.toISOString() : null
+    };
+}
+
+/**
+ * 管理员修改非管理员登录名：
+ * - 强制全端客户端下线、清空设备 Token、断开 SSE；
+ * - 显式保留原密码与已签发的 API 密钥 (PAT)；
+ * - 若原 nickname 仍等于旧登录名（未自定义过昵称），则同步更新为新登录名。
+ * @param {number} operatorUid
+ * @param {number} targetUid
+ * @param {string} rawNewUname
+ */
+export async function renameUserByAdmin(operatorUid, targetUid, rawNewUname) {
+    const newUname = normalizeAndValidateUname(rawNewUname);
+    const { opUid, uid, user } = await assertAdminTargetNonAdmin(operatorUid, targetUid, 'rename');
+
+    const conflict = await accountRep.selectByUnameIgnoreCase(newUname, uid);
+    if (conflict) {
+        __throwMessage('Username already exists.', -1, 409);
+    }
+
+    const oldUname = user.uname;
+    const currentNick = typeof user.nickname === 'string' ? user.nickname.trim() : '';
+    const shouldSyncNickname = !currentNick || currentNick === oldUname;
+
+    if (oldUname !== newUname) {
+        const rows = await accountRep.updateUnameById(uid, newUname, { syncNickname: shouldSyncNickname });
+        if (rows === 0) {
+            __throwMessage('Failed to rename user.', -1, 500);
+        }
+
+        // 强制各客户端下线，保留原密码与 PAT 密钥
+        await deleteTokenByUid(uid);
+        await clearAllDeviceTokensForUid(uid);
+        invalidateUserAccessCache(uid);
+        disconnectNotificationStreams({ uid });
+
+        __log?.info?.('[AccountAudit] Admin renamed user:', {
+            operatorUid: opUid,
+            targetUid: uid,
+            oldUname,
+            newUname,
+            syncNickname: shouldSyncNickname
+        });
+    }
+
+    const finalNickname = shouldSyncNickname ? newUname : resolveDisplayName(currentNick, newUname);
+    return {
+        uid,
+        oldUname,
+        uname: newUname,
+        nickname: finalNickname,
+        displayName: resolveDisplayName(finalNickname, newUname)
+    };
+}
+
+const isSqliteDbConfigured = (dbName) => {
+    const sqliteCfg = __env?.get?.('sqlite', null);
+    return Boolean(sqliteCfg?.db && Object.prototype.hasOwnProperty.call(sqliteCfg.db, dbName));
+};
+
+const MAGIC_BOOK_USER_TABLES = Object.freeze([
+    'sync_devices',
+    'sync_profiles',
+    'sync_documents',
+    'sync_changelog',
+    'vault_meta',
+    'vault_entries',
+    'vault_audit',
+    'todo_tabs',
+    'todo_items'
+]);
+
+/**
+ * 管理员硬删除非管理员用户（要求先禁用 + 精确核对 confirmUname）：
+ * Fail-Safe 顺序：1. 断连凭证 → 2. 幂等清外围 3 库（magic_book/media/socket，严禁碰 kuro）→ 3. account 单事务硬删
+ * @param {number} operatorUid
+ * @param {number} targetUid
+ * @param {string} rawConfirmUname
+ */
+export async function deleteUserByAdmin(operatorUid, targetUid, rawConfirmUname) {
+    const { opUid, uid, user } = await assertAdminTargetNonAdmin(operatorUid, targetUid, 'delete');
+
+    const currentStatus = user.status || USER_STATUS.ACTIVE;
+    if (currentStatus !== USER_STATUS.DISABLED) {
+        __throwMessage('User must be disabled before permanent deletion.', -1, 400);
+    }
+
+    const confirmUname = typeof rawConfirmUname === 'string' ? rawConfirmUname.trim() : '';
+    if (!confirmUname || confirmUname !== user.uname) {
+        __throwMessage('Confirmation username does not match.', -1, 400);
+    }
+
+    // Step 1: 彻底切断所有在线会话、设备 Token 与 SSE 流
+    await deleteTokenByUid(uid);
+    await clearAllDeviceTokensForUid(uid);
+    disconnectNotificationStreams({ uid });
+    invalidateUserAccessCache(uid);
+    invalidateApiTokenCacheByUid(uid);
+
+    // Step 2: 先幂等清理 3 个外部业务库（严禁触碰 kuro 库）
+    const purged = {
+        magicBook: 0,
+        mediaFavorites: 0,
+        userNotifications: 0,
+        accountAux: 0
+    };
+
+    if (isSqliteDbConfigured('magic_book')) {
+        await __sqliteDB.getTransactionDB(async (tx) => {
+            for (const table of MAGIC_BOOK_USER_TABLES) {
+                const res = await tx.delete(`DELETE FROM ${table} WHERE uid = ?`, [uid]);
+                purged.magicBook += Number(res?.rows || 0);
+            }
+        }, null, 'magic_book');
+    }
+
+    if (isSqliteDbConfigured('media')) {
+        const res = await __sqliteDB.delete(`DELETE FROM favorites WHERE user_id = ?`, [uid], null, 'media');
+        purged.mediaFavorites = Number(res?.rows || 0);
+    }
+
+    if (isSqliteDbConfigured('socket')) {
+        const res = await __sqliteDB.delete(
+            `DELETE FROM channel_notification WHERE scope_type = 'user' AND scope_value = ?`,
+            [String(uid)],
+            null,
+            'socket'
+        );
+        purged.userNotifications = Number(res?.rows || 0);
+    }
+
+    // Step 3: 最后在 account 库单事务硬删除所有附属表与主表 auth_user
+    await __sqliteDB.getTransactionDB(async (tx) => {
+        const r1 = await tx.delete(`DELETE FROM user_roles WHERE uid = ?`, [uid]);
+        const r2 = await tx.delete(`DELETE FROM user_devices WHERE uid = ?`, [uid]);
+        const r3 = await tx.delete(`DELETE FROM user_api_tokens WHERE uid = ?`, [uid]);
+        const r4 = await tx.delete(`DELETE FROM user_rss_favorites WHERE uid = ?`, [uid]);
+        purged.accountAux = Number(r1?.rows || 0) + Number(r2?.rows || 0) + Number(r3?.rows || 0) + Number(r4?.rows || 0);
+        await accountRep.deleteById(uid, tx);
+    }, null, accountDbName);
+
+    // Step 4: 收尾清空缓存并记录审计日志
+    invalidateUserAccessCache(uid);
+    invalidateApiTokenCacheByUid(uid);
+
+    __log?.info?.('[AccountAudit] Admin permanently deleted user:', {
+        operatorUid: opUid,
+        deletedUid: uid,
+        deletedUname: user.uname,
+        purged
+    });
+
+    return {
+        deleted: true,
+        uid,
+        uname: user.uname,
+        purged
     };
 }
 

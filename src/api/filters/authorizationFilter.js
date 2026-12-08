@@ -56,10 +56,20 @@ export default defineFilter({
                     __throwMessage('Permission denied.', -401, 401);
                 }
 
-                // 实时加载用户当前角色与有效权限，兼容升级前不含 roles 的存量 JWT 并在降权后立即生效
+                // 实时加载用户存在性、启用状态、展示资料、角色与有效权限，兼容老 JWT 并在降权/禁用/硬删后立即生效
                 const access = await resolveUserAccess(userInfo.id);
+                if (!access.exists) {
+                    __throwMessage('Permission denied.', -401, 401);
+                }
+                if (!access.isActive) {
+                    __throwMessage('Account is disabled.', -403, 403);
+                }
                 const enrichedUserInfo = {
                     ...userInfo,
+                    uname: access.uname || userInfo.uname,
+                    nickname: access.nickname,
+                    displayName: access.displayName,
+                    status: access.status,
                     roles: access.roles,
                     permissions: access.permissions
                 };

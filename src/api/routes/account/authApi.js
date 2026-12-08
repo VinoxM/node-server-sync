@@ -9,12 +9,16 @@ import { PERMISSION } from '#modules/account/constants/permissionConst.js';
 import { USER_ROLE } from '#modules/account/constants/roleConst.js';
 import {
     createAccountByAdmin,
+    deleteUserByAdmin,
     getMyAccess,
     getRbacMeta,
     listUsersWithRoles,
-    resetPassword,
+    renameUserByAdmin,
+    resetPasswordByUid,
     resetUserPasswordByAdmin,
     resolveUserAccess,
+    setUserStatusByAdmin,
+    updateMyProfile,
     updateUserRoles,
     userLogin,
     userLogout
@@ -92,15 +96,16 @@ export default defineRoutes({
         preHandle: req => decryptionBodyKeys(req, ['password', 'newPassword']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
+            const currentUid = Number(userInfo?.id);
             const currentUname = String(userInfo?.uname || '').trim();
-            if (!currentUname) {
+            if (!Number.isInteger(currentUid) || currentUid <= 0) {
                 __throwMessage('Permission denied.', -401, 401);
             }
             const requestedUname = typeof req.body?.uname === 'string' ? req.body.uname.trim() : '';
-            if (requestedUname && requestedUname !== currentUname) {
+            if (requestedUname && currentUname && requestedUname !== currentUname) {
                 __throwMessage('Forbidden: cannot reset another user password.', -403, 403);
             }
-            return resetPassword(currentUname, req.body.password, req.body.newPassword);
+            return resetPasswordByUid(currentUid, req.body.password, req.body.newPassword);
         }
     },
 
@@ -148,8 +153,8 @@ export default defineRoutes({
     },
 
     /**
-     * 校验当前 Token 登录有效性并返回用户基础信息、角色与权限列表
-     * 响应：{ uid, uname, roles, permissions }
+     * 校验当前 Token 登录有效性并返回用户基础信息、展示昵称、角色与权限列表
+     * 响应：{ uid, uname, nickname, displayName, roles, permissions }
      */
     '/checkAuth': {
         method: POST,
@@ -157,15 +162,36 @@ export default defineRoutes({
         needAuth: true,
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
-            const access = userInfo?.roles && userInfo?.permissions
-                ? { roles: userInfo.roles, permissions: userInfo.permissions }
+            const access = userInfo?.roles && userInfo?.permissions && userInfo?.displayName !== undefined
+                ? userInfo
                 : await resolveUserAccess(userInfo?.id);
+            const uname = access.uname || userInfo?.uname || '';
+            const nickname = access.nickname || uname;
+            const displayName = access.displayName || nickname;
             return {
                 uid: userInfo?.id,
-                uname: userInfo?.uname,
+                uname,
+                nickname,
+                displayName,
                 roles: access.roles,
                 permissions: access.permissions
             };
+        }
+    },
+
+    /**
+     * 当前登录用户自助修改展示昵称（仅限 client-account，不影响登录名、会话或 PAT）
+     * 请求体参数：{ nickname: string | null }
+     */
+    '/account/profile': {
+        method: POST,
+        needSecret,
+        needAuth: needAccountAuth,
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return updateMyProfile(userInfo?.id, {
+                nickname: req.body?.nickname
+            });
         }
     },
 
@@ -338,6 +364,54 @@ export default defineRoutes({
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
             return resetUserPasswordByAdmin(userInfo?.id, req.body.uid);
+        }
+    },
+
+    /**
+     * 管理员禁用或启用非管理员用户（仅限内网 client-manage 的 admin 调用）
+     * 请求体参数：{ uid: number, status: 'active' | 'disabled' }
+     */
+    '/admin/setUserStatus': {
+        method: POST,
+        allowCIDR,
+        needSecret,
+        needAuth: needAdminUserManageAuth,
+        preCheck: req => checkBodyKeysNotBlank(req, ['uid', 'status']),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return setUserStatusByAdmin(userInfo?.id, req.body.uid, req.body.status);
+        }
+    },
+
+    /**
+     * 管理员修改非管理员登录名（强制全端下线，保留原密码与 PAT 密钥）
+     * 请求体参数：{ uid: number, newUname: string }
+     */
+    '/admin/renameUser': {
+        method: POST,
+        allowCIDR,
+        needSecret,
+        needAuth: needAdminUserManageAuth,
+        preCheck: req => checkBodyKeysNotBlank(req, ['uid', 'newUname']),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return renameUserByAdmin(userInfo?.id, req.body.uid, req.body.newUname);
+        }
+    },
+
+    /**
+     * 管理员硬删除已禁用的非管理员用户（先清外围业务库再单事务硬删 account 库，永不复用 uid）
+     * 请求体参数：{ uid: number, confirmUname: string }
+     */
+    '/admin/deleteUser': {
+        method: POST,
+        allowCIDR,
+        needSecret,
+        needAuth: needAdminUserManageAuth,
+        preCheck: req => checkBodyKeysNotBlank(req, ['uid', 'confirmUname']),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return deleteUserByAdmin(userInfo?.id, req.body.uid, req.body.confirmUname);
         }
     }
 });

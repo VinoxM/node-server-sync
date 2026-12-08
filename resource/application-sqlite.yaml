@@ -202,13 +202,17 @@ sqlite:
       - tableName: auth_user
         DDL: |
           CREATE TABLE auth_user (
-            `id` integer PRIMARY KEY NOT NULL,
+            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
             `uname` varchar(50) NOT NULL,
+            `nickname` varchar(50) DEFAULT NULL,
             `password` varchar(64) NOT NULL,
+            `status` varchar(16) NOT NULL DEFAULT 'active',
+            `disabled_at` datetime DEFAULT NULL,
             `update_time` datetime,
             `create_time` datetime NOT NULL,
             CONSTRAINT `idx_uname` UNIQUE (`uname`)
-          )
+          );
+          CREATE INDEX `idx_auth_user_status` ON auth_user(`status`);
       - tableName: user_rss_favorites
         DDL: |
           CREATE TABLE user_rss_favorites (
