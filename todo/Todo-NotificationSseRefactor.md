@@ -169,5 +169,5 @@
   - 断言 `pushUserNotification` 经 `SSEStore` 的 `uid` 索引仅投递给目标用户在线连接（支持同账号多设备），且输出标准 `id:` / `event:` / `data:` 帧；
   - 断言管理员降权后实时停止推送运维通知，且登出/踢设备/改密时通过 `closeSSEClients` 主动关闭对应 SSE 连接；
   - 断言 `GET /events?channel=notification` 被拒绝，无法绕过用户鉴权。
-- [ ] **1.6** 禁用并最终清理旧 `/channel/rssSubscription` 与 `/channel/notification` WebSocket 频道（已完成 `/channel/rssSubscription` 禁用 `disabled: true`；旧 `/channel/notification` WS 待 `magic-book` 部署联调验证后执行 Step 3 清理）。
-- [ ] **1.7** 运行全量相关测试套件确认 100% 通过（8/8 自动化测试套件已通过），并与 `magic-book` 完成端到端联调。
+- [x] **1.6** 禁用并最终清理旧 `/channel/rssSubscription` 与 `/channel/notification` WebSocket 频道（已物理移除 `src/api/sockets/{notification,rssSubscription}.js`、`src/api/routes/socket/notificationApi.js` 及 `notificationService.js` 旧 WS 转发逻辑，新增 `#notification` 统一门面并保留底层 WebSocket 通用基座）。
+- [x] **1.7** 运行全量相关测试套件确认 100% 通过，并与 `magic-book` 完成端到端实机联调。

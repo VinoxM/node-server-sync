@@ -2,7 +2,7 @@ import { ApplicationContext } from "./context.js";
 import * as k8s from '@kubernetes/client-node';
 import yaml from 'yaml';
 import { Worker } from 'worker_threads';
-import { pushNotification } from "#api/sockets/notification.js";
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 
 const DEFAULT_CONFIG_MAP_NAME = 'node-server-extra-config';

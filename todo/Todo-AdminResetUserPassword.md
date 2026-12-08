@@ -86,4 +86,4 @@
   - 断言管理员重置自己返回 `403`；
   - 断言重置不存在的 `uid` 返回 `404`。
 - [x] **1.4** 运行全部账号与权限相关单元测试套件（`accountPortalApi`、`accountRbacAuth`、`unifiedDeviceAuth`、`magicBookTodoMcp`、`magicBookDeviceSession`、`opsMcp`）确认 100% 通过。
-- [ ] **1.5** 与 `node-manage` 联调验证端到端「管理员重置密码 → 复制一次性密码 → 用户登录 `node-account` 并自助改密」流程。
+- [x] **1.5** 与 `node-manage` 联调验证端到端「管理员重置密码 → 复制一次性密码 → 用户登录 `node-account` 并自助改密」流程。

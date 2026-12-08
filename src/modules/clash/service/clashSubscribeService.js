@@ -1,7 +1,7 @@
 import fs from 'fs';
 import yaml from 'yaml';
 import clashConst from '../constants/clashFileNameConst.js';
-import { pushNotification } from '#api/sockets/notification.js';
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
 import { getUrlFull } from '#utils/httpUtil.js';
 

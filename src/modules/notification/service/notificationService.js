@@ -10,7 +10,6 @@ import {
 } from '../constants/notificationConst.js';
 import { normalizeNotificationLevel, safeSerializeExtra } from '../utils/notificationUtil.js';
 import { broadcastSSE, closeSSEClients } from '#modules/socket/sseStorage.js';
-import { getClientsByChannel } from '#modules/socket/wsStorage.js';
 import { listUserRssFavoritesBySubsIds } from '#modules/account/service/rssFavoritesService.js';
 
 function safeParseExtra(rawExtra) {
@@ -178,11 +177,6 @@ export async function pushNotification(payload, createBy) {
         ...(Number.isInteger(targetUid) && targetUid > 0 ? { targetUid } : {})
     });
 
-    // 过渡期兼容：若仍有旧版 WebSocket 客户端连接 /channel/notification，仅向其转发原运维频道通知（绝不转发定向个人通知）
-    if (scopeType === NOTIFICATION_SCOPE_TYPE.PERMISSION && logicalChannel === NOTIFICATION_CHANNEL.NOTIFICATION) {
-        getClientsByChannel(NOTIFICATION_CHANNEL.NOTIFICATION).forEach((client) => client.send(broadcastData));
-    }
-
     return { lastId, createTime };
 }
 
@@ -318,13 +312,6 @@ export async function getAccessibleNotifications({ uid, permissions, hasWildcard
         limit
     });
     return rows.map(formatNotificationRow);
-}
-
-/**
- * 获取指定频道的增量通知消息列表（兼容旧版 WebSocket 增量补拉）
- */
-export async function getNotification(channel, lastId, limit, event) {
-    return notificationRep.selectNotification({ channel, lastId, event }, limit).then(res => res.data);
 }
 
 /**

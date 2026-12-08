@@ -1,4 +1,4 @@
-import { pushNotification } from "#api/sockets/notification.js";
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 import { getMinioClient } from "#core/instance/minioClient.js";
 import { downloadFileToMinio } from "#modules/ssh/sshExecutorService.js";

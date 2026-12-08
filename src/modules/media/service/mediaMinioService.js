@@ -8,7 +8,7 @@ import categoriesRep from '../repository/categoriesRep.js';
 import authorsRep from '../repository/authorsRep.js';
 import { generateUUID } from '#utils/cryptoUtil.js';
 import { ASYNC_SEQUENCE_EXECUTE_STATUS, executeAsyncTaskChain } from '#core/infra/asyncSequence.js';
-import { pushNotification } from '#api/sockets/notification.js';
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
 import { sanitizeAlertSummary } from '#modules/notification/utils/notificationUtil.js';
 import { getMediaSafelyDeleteStorage, getMediaUploadTimeoutOption } from './mediaOptionsService.js';

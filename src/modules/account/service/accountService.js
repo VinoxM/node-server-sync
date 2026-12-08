@@ -719,6 +719,11 @@ export async function renameUserByAdmin(operatorUid, targetUid, rawNewUname) {
     const newUname = normalizeAndValidateUname(rawNewUname);
     const { opUid, uid, user } = await assertAdminTargetNonAdmin(operatorUid, targetUid, 'rename');
 
+    // 仅允许对激活态用户修改登录名（已禁用账号需先启用）
+    if ((user.status || USER_STATUS.ACTIVE) !== USER_STATUS.ACTIVE) {
+        __throwMessage('Cannot rename a disabled user.', -1, 400);
+    }
+
     const conflict = await accountRep.selectByUnameIgnoreCase(newUname, uid);
     if (conflict) {
         __throwMessage('Username already exists.', -1, 409);

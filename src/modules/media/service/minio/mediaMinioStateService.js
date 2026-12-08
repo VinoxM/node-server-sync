@@ -4,7 +4,7 @@ import videosRep from "#modules/media/repository/videosRep.js";
 import aria2TaskRep from "#modules/media/repository/aria2TaskRep.js";
 import { ASYNC_SEQUENCE_EXECUTE_STATUS, executeAsyncTaskChain } from "#core/infra/asyncSequence.js";
 import { SHUTDOWN_PRIORITY } from "#core/infra/shutdownHook.js";
-import { pushNotification } from "#api/sockets/notification.js";
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import { getMediaUploadTimeoutOption } from "#modules/media/service/mediaOptionsService.js";

@@ -1,7 +1,7 @@
 import { MEDIA_BILIVE_RECORD_FILE_STATUS, MEDIA_BILIVE_STREAM_EVENT, MEDIA_BILIVE_STREAM_STATUS } from "../../constants/mediaConst.js";
 import biliveStreamRep from '../../repository/bilive/biliveStreamRep.js';
 import { biliveApi } from "./biliveApiService.js";
-import { pushNotification } from "#api/sockets/notification.js";
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import { createVideo } from "../mediaVideoService.js";

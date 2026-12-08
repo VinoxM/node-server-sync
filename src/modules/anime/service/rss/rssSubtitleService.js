@@ -4,7 +4,7 @@ import { getMinioClient } from "#core/instance/minioClient.js";
 import { GetterContextSubscribe } from '#core/context/subscribe.js';
 import rssSubtitleRep from '#modules/anime/repository/rss/rssSubtitleRep.js';
 import { RSS_SUBTITLE_FILE_STATUS, RSS_SUBTITLE_STATUS } from '#modules/anime/constants/rssSubtitleStatusConst.js';
-import { pushNotification } from '#api/sockets/notification.js';
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
 import { sanitizeAlertSummary } from '#modules/notification/utils/notificationUtil.js';
 import { copyRemoteFileToMinio, removeRemoteFiles } from '#modules/ssh/sshExecutorService.js';

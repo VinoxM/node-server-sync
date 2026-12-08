@@ -1,5 +1,5 @@
 import path from "path";
-import { pushNotification } from "#api/sockets/notification.js";
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import { dateFormat } from "#utils/dateUtil.js";

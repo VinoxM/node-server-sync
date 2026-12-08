@@ -5,7 +5,7 @@ import { MEDIA_ARIA2_TASK_STATUS, MEDIA_MINIO_STATUS } from "../constants/mediaC
 import aria2TaskRep from "../repository/aria2TaskRep.js";
 import videoMinioRep from "../repository/videoMinioRep.js";
 import { removeRemoteFiles } from "#modules/ssh/sshExecutorService.js";
-import { pushNotification } from "#api/sockets/notification.js";
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import {

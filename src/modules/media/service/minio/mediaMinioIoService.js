@@ -2,7 +2,7 @@ import videoMinioRep from "#modules/media/repository/videoMinioRep.js";
 import { MEDIA_MINIO_STATUS, MEDIA_TYPE_DESCRIPTION } from "#modules/media/constants/mediaConst.js";
 import { getMinioClient } from "#core/instance/minioClient.js";
 import { urlContentLengthLargeThanOneMB } from '#utils/httpUtil.js';
-import { pushNotification } from '#api/sockets/notification.js';
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
 import { sanitizeAlertSummary } from '#modules/notification/utils/notificationUtil.js';
 import { copyRemoteFileToMinio, moveRemoteFileToMinio, downloadFileToMinio } from '#modules/ssh/sshExecutorService.js';

@@ -12,7 +12,7 @@ import rssEpisodeRep from "#modules/anime/repository/rss/rssEpisodeRep.js";
 import rssTaskRep from "#modules/anime/repository/rss/rssTaskRep.js";
 import { getEpisodeMatches } from "#modules/anime/service/rss/rssResultService.js";
 import path, { join } from 'path';
-import { pushNotification } from "#api/sockets/notification.js";
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import { Tracer } from "#core/infra/tracer.js";

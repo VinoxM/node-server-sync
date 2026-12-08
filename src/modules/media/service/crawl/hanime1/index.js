@@ -1,4 +1,4 @@
-import { pushNotification } from "#api/sockets/notification.js";
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 import { crawlerBrowser } from "#core/instance/crawlerBrowser.js";
 import { checkVideoFilterRules } from "#modules/media/service/mediaFilterService.js";

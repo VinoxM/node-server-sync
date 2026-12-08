@@ -1,4 +1,4 @@
-import { pushNotification } from "#api/sockets/notification.js";
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
 import { sanitizeAlertSummary } from "#modules/notification/utils/notificationUtil.js";
 import { MEDIA_BILIVE_RECORD_EVENT_ARRAY, MEDIA_BILIVE_RECORD_EVENT_TYPE } from "../../constants/mediaConst.js";

@@ -4,7 +4,7 @@ import { importFolderScripts } from '#utils/importUtil.js';
 import { Tracer } from '#core/infra/tracer.js';
 import { ContextSubscribe } from '#core/context/subscribe.js';
 import { SCHEDULE_GROUP } from '#constants/scheduleConst.js';
-import { pushNotification } from '#api/sockets/notification.js';
+import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
 import { sanitizeAlertSummary } from '#modules/notification/utils/notificationUtil.js';
 

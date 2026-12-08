@@ -6,6 +6,8 @@
     "imports": {
         "#agent": "./src/modules/agent/index.js",
         "#agent/*": "./src/modules/agent/*",
+        "#notification": "./src/modules/notification/index.js",
+        "#notification/*": "./src/modules/notification/*",
         "#utils/*": "./src/common/utils/*",
         "#constants/*": "./src/common/constants/*",
         "#types/*": "./types/*",
