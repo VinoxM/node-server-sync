@@ -19,7 +19,20 @@ import {
 } from '#modules/account/utils/rbacUtil.js';
 import { invalidateUserAccessCache, resolveUserAccess } from './rbacService.js';
 import { invalidateApiTokenCacheByUid } from './apiTokenService.js';
-import { createToken, deleteToken, deleteTokenByUid, encryptData } from '#modules/authorization/authorizationService.js';
+import {
+    createToken,
+    deleteToken,
+    deleteTokenByUid,
+    encryptData,
+    isStrictDeviceBinding
+} from '#modules/authorization/authorizationService.js';
+import { isValidDeviceId } from '#utils/requestUtil.js';
+import {
+    clearAllDeviceTokensForUid,
+    handleSessionRevoked,
+    revokePreviousDeviceToken,
+    upsertDeviceBinding
+} from './userDeviceService.js';
 
 const accountDbName = 'account';
 
@@ -62,19 +75,34 @@ export async function resetPassword(uname, password, newPassword) {
         __throwMessage('Update password error.', -1);
     } else {
         await deleteTokenByUid(user.id);
+        await clearAllDeviceTokensForUid(user.id);
     }
 }
 
 /**
- * 用户登录认证（叠加特权客户端基线权限门禁，如 client-manage 须具备 manage:access）
+ * 用户登录认证（叠加特权客户端基线权限门禁 + 可选/强制 device-id 绑定）
  * @param {string} uname - 用户名
  * @param {string} password - 密码密文
  * @param {string} clientId - 客户端标识 ID
- * @param {{ loginIp?: string, userAgent?: string }} [loginMeta={}] - 登录来源元信息
+ * @param {{
+ *   loginIp?: string,
+ *   userAgent?: string,
+ *   deviceId?: string,
+ *   deviceName?: string,
+ *   platform?: string
+ * }} [loginMeta={}] - 登录来源与设备元信息
  * @returns {Promise<string>} AES 加密后的 Token 凭证密文
- * @throws {object} 当用户不存在、密码错误或权限不足时抛出错误消息
+ * @throws {object} 当用户不存在、密码错误、设备头非法或权限不足时抛出错误消息
  */
 export async function userLogin(uname, password, clientId, loginMeta = {}) {
+    const rawDeviceId = typeof loginMeta?.deviceId === 'string' ? loginMeta.deviceId.trim() : '';
+    if (rawDeviceId && !isValidDeviceId(rawDeviceId)) {
+        __throwMessage('Invalid device-id header format.', -1, 400);
+    }
+    if (!rawDeviceId && isStrictDeviceBinding(clientId)) {
+        __throwMessage('Missing required header: device-id.', -1, 400);
+    }
+
     const userInfo = await accountRep.selectByUname(uname);
     if (!userInfo) {
         __throwMessage('User not exists.', -1);
@@ -96,14 +124,34 @@ export async function userLogin(uname, password, clientId, loginMeta = {}) {
         ? loginMeta.userAgent.trim().slice(0, 160)
         : null;
 
+    if (rawDeviceId) {
+        // 同一设备重复登录时先回收旧 Token，避免占满 maxTokenStore 误挤掉同端其他设备
+        await revokePreviousDeviceToken(userInfo.id, clientId, rawDeviceId);
+    }
+
     const tokenHash = await createToken({
         id: userInfo.id,
         uname: userInfo.uname,
         roles: access.roles,
         clientId,
+        ...(rawDeviceId ? { deviceId: rawDeviceId } : {}),
         ...(cleanIp ? { loginIp: cleanIp } : {}),
         ...(cleanUa ? { userAgent: cleanUa } : {})
     });
+
+    if (rawDeviceId) {
+        await upsertDeviceBinding({
+            uid: userInfo.id,
+            clientId,
+            deviceId: rawDeviceId,
+            deviceName: loginMeta?.deviceName,
+            platform: loginMeta?.platform,
+            tokenHash,
+            loginIp: cleanIp,
+            userAgent: cleanUa
+        });
+    }
+
     return encryptData(tokenHash);
 }
 
@@ -155,12 +203,18 @@ export async function getMyAccess(uid, clientId = '') {
 }
 
 /**
- * 用户退出登录（销毁当前 Token 凭证）
+ * 用户退出登录（销毁当前 Token 凭证并同步清理设备绑定）
  * @param {string} hash - 当前 Token 哈希
- * @returns {Promise<boolean>} 是否成功删除
+ * @param {{ uid?: number, clientId?: string, deviceId?: string, removeDevice?: boolean }} [options={}]
+ * @returns {Promise<void>}
  */
-export async function userLogout(hash) {
-    return deleteToken(hash);
+export async function userLogout(hash, options = {}) {
+    await deleteToken(hash);
+    await handleSessionRevoked(options?.uid, hash, {
+        clientId: options?.clientId || null,
+        deviceId: options?.deviceId || null,
+        removeDevice: Boolean(options?.removeDevice)
+    });
 }
 
 /**

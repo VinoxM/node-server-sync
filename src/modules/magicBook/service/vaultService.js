@@ -2,7 +2,7 @@ import vaultMetaRep from '../repository/vaultMetaRep.js';
 import vaultEntryRep from '../repository/vaultEntryRep.js';
 import vaultAuditRep from '../repository/vaultAuditRep.js';
 import syncChangelogRep from '../repository/syncChangelogRep.js';
-import syncDeviceRep from '../repository/syncDeviceRep.js';
+import { touchDeviceActiveTime } from '#modules/account/service/userDeviceService.js';
 import { SYNC_ENTITY_TYPE, VAULT_CONFIG, VAULT_ERROR_CODE } from '../constants/magicBookConst.js';
 
 const dbName = 'magic_book';
@@ -488,9 +488,6 @@ export default {
                 }, tx);
             }
 
-            // 刷新设备活跃时间
-            await syncDeviceRep.updateActiveTime(uid, deviceId, null, tx);
-
             // 记录导入审计
             await vaultAuditRep.insertAudit({
                 uid,
@@ -504,6 +501,9 @@ export default {
             }, tx);
 
             return { ok: true, imported: entries.length };
-        }, null, dbName);
+        }, null, dbName).then(async (result) => {
+            await touchDeviceActiveTime(uid, deviceId);
+            return result;
+        });
     }
 };

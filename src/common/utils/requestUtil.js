@@ -105,6 +105,31 @@ export function getRequestClientIdAndClientSecret(req) {
     }
 }
 
+/** 合法 device-id 请求头格式（纯 ASCII，8~64 字符） */
+export const DEVICE_ID_REGEX = /^[a-zA-Z0-9._:-]{8,64}$/;
+
+/**
+ * 校验设备标识格式是否合法（防非法控制字符/超长注入）
+ * @param {string} deviceId
+ * @returns {boolean}
+ */
+export function isValidDeviceId(deviceId) {
+    return typeof deviceId === 'string' && DEVICE_ID_REGEX.test(deviceId);
+}
+
+/**
+ * 从请求头中提取 `device-id`（与 `client-id` / `client-secret` 同风格，无 x- 前缀）
+ * @param {import('express').Request} req - Express 请求对象
+ * @returns {string}
+ */
+export function getRequestDeviceId(req) {
+    const raw = req?.headers?.['device-id'];
+    if (Array.isArray(raw)) {
+        return String(raw[0] ?? '').trim();
+    }
+    return typeof raw === 'string' ? raw.trim() : '';
+}
+
 /**
  * 将任意消息对象编码并分块转换为符合 SSE (Server-Sent Events) 格式的数据包数组
  * @param {any} message - 待发送的消息（对象、字符串或数值）

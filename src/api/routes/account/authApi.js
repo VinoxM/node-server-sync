@@ -4,7 +4,7 @@ import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
 import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
 import { checkBodyKeyNotEmptyArray, checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
 import { decryptionBodyKeys } from '#utils/preHandleUtil.js';
-import { getRequestRealIp, getRequestTokenHash } from '#utils/requestUtil.js';
+import { getRequestDeviceId, getRequestRealIp, getRequestTokenHash } from '#utils/requestUtil.js';
 import { PERMISSION } from '#modules/account/constants/permissionConst.js';
 import {
     getMyAccess,
@@ -18,11 +18,15 @@ import {
     userLogout
 } from '#modules/account/service/accountService.js';
 import {
+    listUnifiedUserSessions,
+    removeUserDevice,
+    renameUserDevice,
+    revokeUnifiedClientSessions,
+    revokeUnifiedOtherSessions,
+    revokeUnifiedSession
+} from '#modules/account/service/userDeviceService.js';
+import {
     decodeAuthorization,
-    listUserSessions,
-    revokeClientSessions,
-    revokeOtherUserSessions,
-    revokeUserSession,
     verifyClient
 } from '#modules/authorization/authorizationService.js';
 
@@ -42,7 +46,7 @@ const needUserManageAuth = Object.freeze({
 });
 
 /**
- * 用户账户、身份认证与 RBAC 角色管理路由模块 (`/auth/*`)
+ * 用户账户、身份认证、跨端设备会话与 RBAC 角色管理路由模块 (`/auth/*`)
  */
 export default defineRoutes({
     basePath: "/auth",
@@ -73,7 +77,8 @@ export default defineRoutes({
 
     /**
      * 用户登录认证接口
-     * 请求体参数：{ uname: string, password: string(AES加密密文) }
+     * 请求头：client-id、client-secret、secret、device-id（阶段1可选，阶段2必填）
+     * 请求体参数：{ uname: string, password: string(AES加密密文), deviceName?: string, platform?: string }
      * 响应：AES 加密后的 Token 凭证密文
      */
     '/login': {
@@ -85,21 +90,31 @@ export default defineRoutes({
             const clientId = verifyClient(req);
             return userLogin(req.body.uname, req.body.password, clientId, {
                 loginIp: getRequestRealIp(req),
-                userAgent: req.headers?.['user-agent'] || ''
+                userAgent: req.headers?.['user-agent'] || '',
+                deviceId: getRequestDeviceId(req),
+                deviceName: req.body?.deviceName,
+                platform: req.body?.platform
             });
         }
     },
 
     /**
-     * 用户注销/退出登录接口（销毁当前 Token）
+     * 用户注销/退出登录接口（销毁当前 Token，默认解绑设备 tokenHash，传 removeDevice=true 则同步删除设备记录）
+     * 请求体参数：{ removeDevice?: boolean }
      */
     '/logout': {
         method: POST,
         needSecret,
         needAuth: true,
-        callback: (/** @type {ApiRequest} */ req) => {
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
             const hash = getRequestTokenHash(req);
-            return userLogout(hash);
+            return userLogout(hash, {
+                uid: userInfo?.id,
+                clientId: userInfo?.clientId,
+                deviceId: userInfo?.deviceId,
+                removeDevice: Boolean(req.body?.removeDevice)
+            });
         }
     },
 
@@ -139,7 +154,7 @@ export default defineRoutes({
     },
 
     /**
-     * 列出当前登录用户在全端（各客户端）的活跃登录会话（脱敏 session_id）
+     * 列出当前登录用户在全端的「在线会话 + 离线已登记设备」融合视图（全量 camelCase）
      */
     '/sessions/list': {
         method: POST,
@@ -148,44 +163,51 @@ export default defineRoutes({
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
             const currentHash = getRequestTokenHash(req);
-            return listUserSessions(userInfo?.id, currentHash);
+            return listUnifiedUserSessions(userInfo?.id, currentHash);
         }
     },
 
     /**
-     * 按脱敏 session_id 下线当前用户的单个指定会话
-     * 请求体参数：{ session_id: string }
+     * 按脱敏 sessionId 下线当前用户的单个指定会话（可选联动移除设备记录）
+     * 请求体参数：{ sessionId: string, removeDevice?: boolean }
      */
     '/sessions/revoke': {
         method: POST,
         needSecret,
         needAuth: true,
-        preCheck: req => checkBodyKeysNotBlank(req, ['session_id']),
+        preCheck: req => checkBodyKeysNotBlank(req, ['sessionId']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
-            return revokeUserSession(userInfo?.id, req.body.session_id);
+            return revokeUnifiedSession(userInfo?.id, req.body.sessionId, {
+                removeDevice: Boolean(req.body?.removeDevice)
+            });
         }
     },
 
     /**
      * 下线当前用户在指定客户端下的全部会话（默认保留当前会话）
-     * 请求体参数：{ client_id: string, keep_current?: boolean }
+     * 请求体参数：{ clientId: string, keepCurrent?: boolean, removeDevices?: boolean }
      */
     '/sessions/revokeClient': {
         method: POST,
         needSecret,
         needAuth: true,
-        preCheck: req => checkBodyKeysNotBlank(req, ['client_id']),
+        preCheck: req => checkBodyKeysNotBlank(req, ['clientId']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
             const currentHash = getRequestTokenHash(req);
-            const keepCurrent = req.body.keep_current !== false;
-            return revokeClientSessions(userInfo?.id, req.body.client_id, { keepCurrent, currentHash });
+            const keepCurrent = req.body.keepCurrent !== false;
+            return revokeUnifiedClientSessions(userInfo?.id, req.body.clientId, {
+                keepCurrent,
+                currentHash,
+                removeDevices: Boolean(req.body?.removeDevices)
+            });
         }
     },
 
     /**
      * 一键下线当前用户除当前会话外的全部其他端活跃会话
+     * 请求体参数：{ removeDevices?: boolean }
      */
     '/sessions/revokeOthers': {
         method: POST,
@@ -194,7 +216,46 @@ export default defineRoutes({
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
             const currentHash = getRequestTokenHash(req);
-            return revokeOtherUserSessions(userInfo?.id, currentHash);
+            return revokeUnifiedOtherSessions(userInfo?.id, currentHash, {
+                removeDevices: Boolean(req.body?.removeDevices)
+            });
+        }
+    },
+
+    /**
+     * 自定义设备备注名（置空或 null 恢复默认自动识别名）
+     * 请求体参数：{ clientId: string, deviceId: string, customName: string | null }
+     */
+    '/devices/rename': {
+        method: POST,
+        needSecret,
+        needAuth: true,
+        preCheck: req => checkBodyKeysNotBlank(req, ['clientId', 'deviceId']),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return renameUserDevice(userInfo?.id, {
+                clientId: req.body.clientId,
+                deviceId: req.body.deviceId,
+                customName: req.body.customName
+            });
+        }
+    },
+
+    /**
+     * 彻底移除已登记设备并级联踢出其绑定的活跃会话
+     * 请求体参数：{ clientId: string, deviceId: string }
+     */
+    '/devices/remove': {
+        method: POST,
+        needSecret,
+        needAuth: true,
+        preCheck: req => checkBodyKeysNotBlank(req, ['clientId', 'deviceId']),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return removeUserDevice(userInfo?.id, {
+                clientId: req.body.clientId,
+                deviceId: req.body.deviceId
+            });
         }
     },
 

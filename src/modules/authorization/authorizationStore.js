@@ -291,6 +291,7 @@ export class AuthorizationStore {
                 sessions.push({
                     hash,
                     clientId: full.clientId || clientId,
+                    deviceId: full.deviceId || null,
                     issuedAt: issuedMs ? new Date(issuedMs).toISOString() : null,
                     expiresAt: expiresMs ? new Date(expiresMs).toISOString() : null,
                     lastActiveAt: lastActiveMs ? new Date(lastActiveMs).toISOString() : null,
@@ -562,6 +563,7 @@ export class RedisAuthorizationStore extends AuthorizationStore {
                 sessions.push({
                     hash,
                     clientId: full.clientId || clientId,
+                    deviceId: full.deviceId || null,
                     issuedAt: issuedMs ? new Date(issuedMs).toISOString() : null,
                     expiresAt: expiresMs ? new Date(expiresMs).toISOString() : null,
                     lastActiveAt: lastActiveMs ? new Date(lastActiveMs).toISOString() : null,

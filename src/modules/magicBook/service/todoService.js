@@ -1,7 +1,7 @@
 import todoTabRep from '../repository/todoTabRep.js';
 import todoItemRep from '../repository/todoItemRep.js';
 import syncChangelogRep from '../repository/syncChangelogRep.js';
-import syncDeviceRep from '../repository/syncDeviceRep.js';
+import { assertDeviceAuthorized, touchDeviceActiveTime } from '#modules/account/service/userDeviceService.js';
 import {
     SYNC_ENTITY_TYPE,
     TODO_CONFIG,
@@ -372,10 +372,7 @@ export const getTodoSnapshot = async (uid, params = {}) => {
 export const importTodoBatch = async (uid, deviceId, body = {}) => {
     __isBlank(deviceId) && __throwMessage('Device id is required.', -1, 400);
 
-    const device = await syncDeviceRep.selectDevice(uid, deviceId);
-    if (!device) {
-        __throwMessage('Device authorization has been revoked.', -401, 401);
-    }
+    await assertDeviceAuthorized(uid, deviceId);
 
     const tabs = Array.isArray(body.tabs) ? body.tabs : [];
     const items = Array.isArray(body.items) ? body.items : [];
@@ -436,7 +433,6 @@ export const importTodoBatch = async (uid, deviceId, body = {}) => {
             }
         }
 
-        await syncDeviceRep.updateActiveTime(uid, deviceId, null, tx);
         const latestCursor = await syncChangelogRep.selectLatestCursor(uid, tx);
 
         return {
@@ -446,7 +442,10 @@ export const importTodoBatch = async (uid, deviceId, body = {}) => {
             applied_items: appliedItems,
             rejected
         };
-    }, null, dbName);
+    }, null, dbName).then(async (result) => {
+        await touchDeviceActiveTime(uid, deviceId);
+        return result;
+    });
 };
 
 export default {

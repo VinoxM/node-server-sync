@@ -3,7 +3,7 @@ import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
 import { MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT, needAuthMagicBookAll } from '#common/constants/authorizationConst.js';
 import { getDeviceList, registerDevice, removeDevice } from '#modules/magicBook/service/syncDeviceService.js';
-import { getRequestTokenHash } from '#utils/requestUtil.js';
+import { getRequestRealIp, getRequestTokenHash } from '#utils/requestUtil.js';
 
 const { POST } = apiMethodConst;
 const needAuthRegister = needAuthMagicBookAll;
@@ -30,7 +30,11 @@ export default defineRoutes({
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             const tokenHash = getRequestTokenHash(req);
-            return registerDevice(uid, req.body, tokenHash);
+            return registerDevice(uid, req.body, tokenHash, {
+                clientId: req.userInfo?.clientId,
+                loginIp: getRequestRealIp(req),
+                userAgent: req.headers?.['user-agent'] || ''
+            });
         }
     },
 

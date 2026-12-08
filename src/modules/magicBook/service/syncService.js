@@ -1,6 +1,6 @@
 import syncChangelogRep from '../repository/syncChangelogRep.js';
 import syncDocumentRep from '../repository/syncDocumentRep.js';
-import syncDeviceRep from '../repository/syncDeviceRep.js';
+import { assertDeviceAuthorized, touchDeviceActiveTime } from '#modules/account/service/userDeviceService.js';
 import syncProfileRep from '../repository/syncProfileRep.js';
 import vaultMetaRep from '../repository/vaultMetaRep.js';
 import vaultEntryRep from '../repository/vaultEntryRep.js';
@@ -104,10 +104,7 @@ export const pushChanges = async (uid, deviceId, changes = [], options = {}) => 
     __isBlank(deviceId) && __throwMessage('Device id is required.', -1, 400);
 
     // 校验设备合法性：若设备不存在或已被吊销，阻断写入
-    const device = await syncDeviceRep.selectDevice(uid, deviceId);
-    if (!device) {
-        __throwMessage('Device authorization has been revoked.', -401, 401);
-    }
+    await assertDeviceAuthorized(uid, deviceId);
 
     if (!Array.isArray(changes) || changes.length === 0) {
         const currentCursor = await syncChangelogRep.selectLatestCursor(uid);
@@ -316,10 +313,7 @@ export const pushChanges = async (uid, deviceId, changes = [], options = {}) => 
             }
         }
 
-        // 3. 刷新设备最后活跃时间
-        await syncDeviceRep.updateActiveTime(uid, deviceId, null, tx);
-
-        // 4. 获取最新的全局游标
+        // 3. 获取最新的全局游标
         const latestCursor = await syncChangelogRep.selectLatestCursor(uid, tx);
 
         return {
@@ -328,7 +322,11 @@ export const pushChanges = async (uid, deviceId, changes = [], options = {}) => 
             applied: appliedCount,
             rejected: rejectedList
         };
-    }, null, dbName);
+    }, null, dbName).then(async (result) => {
+        // 4. 事务提交后独立刷新 account.db 中的设备活跃时间（避免跨库事务）
+        await touchDeviceActiveTime(uid, deviceId);
+        return result;
+    });
 };
 
 /**

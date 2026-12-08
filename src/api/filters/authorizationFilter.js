@@ -2,7 +2,9 @@ import { API_FILTER_ORDER } from "#constants/filterOrderConst.js";
 import { CLIENT_REQUIRED_PERMISSIONS } from "#modules/account/constants/permissionConst.js";
 import { hasAllPermissions, hasAnyRole } from "#modules/account/utils/rbacUtil.js";
 import { resolveUserAccess } from "#modules/account/service/rbacService.js";
+import { touchDeviceActiveTime } from "#modules/account/service/userDeviceService.js";
 import { decodeAuthorization } from "#modules/authorization/authorizationService.js";
+import { getRequestRealIp } from "#utils/requestUtil.js";
 import { defineFilter } from "#utils/defineUtil.js";
 
 /**
@@ -91,6 +93,12 @@ export default defineFilter({
                     passed || __throwMessage('Permission denied.', -401, 401);
                 }
                 req.userInfo = enrichedUserInfo;
+                if (enrichedUserInfo.deviceId) {
+                    touchDeviceActiveTime(enrichedUserInfo.id, enrichedUserInfo.deviceId, {
+                        clientId: enrichedUserInfo.clientId,
+                        loginIp: getRequestRealIp(req)
+                    });
+                }
             }
         }
         resolve({ req, res, config });
