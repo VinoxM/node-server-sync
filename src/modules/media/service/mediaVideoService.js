@@ -328,20 +328,29 @@ export async function deleteAuthor(authorId) {
 }
 
 /**
- * 清理指定分类下没有任何视频关联的孤儿创作者及收藏
- * @param {number} categoryId - 分类 ID
- * @returns {Promise<void>}
+ * 清理没有任何视频关联的孤儿创作者及收藏（不传 categoryId 时清理全部分类）
+ * @param {number|null} [categoryId=null] - 可选的分类 ID
+ * @returns {Promise<number>} 清理的空创作者数量
  */
-export async function cleanEmptyAuthor(categoryId) {
+export async function cleanEmptyAuthor(categoryId = null) {
+    let cleanedCount = 0;
     await __sqliteDB.getTransactionDB(async db => {
         const authorIds = await authorsRep.selectEmptyVideoAuthors(categoryId, db).then(res => res.data);
         if (__isNotEmptyArray(authorIds)) {
             for (const { id: authorId } of authorIds) {
-                await authorsRep.deleteOne(authorId, db);
+                const res = await authorsRep.deleteOne(authorId, db);
                 await favoritesRep.deleteByAuthorId(authorId, db);
+                if (res?.rows > 0) {
+                    cleanedCount++;
+                }
             }
         }
     }, e => { throw e; }, 'media');
+    const scopeText = categoryId !== undefined && categoryId !== null && categoryId !== ''
+        ? ` (categoryId=${categoryId})`
+        : ' (all categories)';
+    __log.info(`[Media Author] Cleaned emptyAuthors=${cleanedCount}${scopeText}`);
+    return cleanedCount;
 }
 
 /**

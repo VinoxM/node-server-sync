@@ -157,20 +157,25 @@ export default {
     },
 
     /**
-     * 查询指定分类下没有任何视频关联的空创作者 ID 列表
-     * @param {number} categoryId - 分类 ID
+     * 查询无任何视频关联的空创作者 ID 列表（不传 categoryId 时扫描全部分类）
+     * @param {number|null} [categoryId] - 可选的分类 ID
      * @param {TransactionDB} [transactionDB] - 可选的事务连接
      * @returns {Promise<QueryResult<{ id: number }>>}
      */
-    selectEmptyVideoAuthors: (categoryId, transactionDB) => {
-        const sql = `SELECT a.id FROM authors a `
-            + `WHERE a.category_id = ? `
-            + `AND NOT EXISTS (`
+    selectEmptyVideoAuthors: (categoryId = null, transactionDB = null) => {
+        const hasCategory = categoryId !== undefined && categoryId !== null && categoryId !== '';
+        const params = [];
+        let sql = `SELECT a.id FROM authors a WHERE `;
+        if (hasCategory) {
+            sql += `a.category_id = ? AND `;
+            params.push(categoryId);
+        }
+        sql += `NOT EXISTS (`
             + `SELECT 1 FROM videos v `
             + `WHERE v.author_id = a.id `
             + `AND v.category_id = a.category_id`
             + `)`;
-        return (transactionDB || __sqliteDB).selectAll(sql, [categoryId], null, dbName);
+        return (transactionDB || __sqliteDB).selectAll(sql, params, null, dbName);
     },
 
     /**
