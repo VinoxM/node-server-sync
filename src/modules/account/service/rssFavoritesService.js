@@ -10,6 +10,15 @@ export async function filterUserRssFavorites(rssSubsIds) {
 }
 
 /**
+ * 根据 RSS 订阅 ID 列表批量查询所有收藏了这些订阅的 (uid, rssSubscribeId) 映射
+ * @param {Array<number|string>} rssSubsIds
+ * @returns {Promise<Array<{ uid: number, rssSubscribeId: number }>>}
+ */
+export async function listUserRssFavoritesBySubsIds(rssSubsIds) {
+    return rssFavoritesRep.selectUidAndSubsBySubsIds(rssSubsIds).then(({ data }) => data || [])
+}
+
+/**
  * 查询指定用户收藏的 RSS 订阅列表（支持按订阅 ID 范围过滤）
  * @param {number|string} uid - 用户 ID
  * @param {Array<number|string>} [subsIds] - 可选的 RSS 订阅 ID 列表

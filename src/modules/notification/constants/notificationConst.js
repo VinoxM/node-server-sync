@@ -9,6 +9,19 @@ export const NOTIFICATION_CHANNEL = Object.freeze({
     RSS_SUBSCRIPTION: 'rssSubscription'
 });
 
+/** 通知受众路由类型枚举 */
+export const NOTIFICATION_SCOPE_TYPE = Object.freeze({
+    PERMISSION: 'permission',
+    USER: 'user',
+    BROADCAST: 'broadcast'
+});
+
+/** 默认通知受众（存量与运维通知均默认受 ops:notification:read 权限保护） */
+export const DEFAULT_NOTIFICATION_SCOPE = Object.freeze({
+    TYPE: NOTIFICATION_SCOPE_TYPE.PERMISSION,
+    VALUE: 'ops:notification:read'
+});
+
 /** 通知严重级别枚举 */
 export const NOTIFICATION_LEVEL = Object.freeze({
     INFO: 'info',

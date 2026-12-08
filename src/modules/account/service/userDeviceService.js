@@ -6,6 +6,7 @@ import {
     revokeOtherUserSessions,
     revokeUserSession
 } from '#modules/authorization/authorizationService.js';
+import { disconnectNotificationStreams } from '#modules/notification/service/notificationService.js';
 import userDeviceRep from '../repository/userDeviceRep.js';
 
 const MAX_DEVICE_NAME_LEN = 100;
@@ -264,6 +265,7 @@ export async function removeUserDevice(uid, { clientId, deviceId }) {
     }
     await userDeviceRep.deleteByUidClientDevice(uid, cleanClientId, cleanDeviceId);
     lastTouchedMap.delete(`${uid}:${cleanClientId}:${cleanDeviceId}`);
+    disconnectNotificationStreams({ uid, clientId: cleanClientId, deviceId: cleanDeviceId });
 
     return {
         success: true,
@@ -290,6 +292,7 @@ export async function removeDeviceByIdCompat(uid, deviceId) {
     if (rows.length > 0) {
         await userDeviceRep.deleteByUidAndDeviceId(uid, deviceId);
     }
+    disconnectNotificationStreams({ uid, deviceId });
     return { success: true };
 }
 
@@ -478,6 +481,11 @@ export async function revokeUnifiedSession(uid, sessionId, { removeDevice = fals
         deviceId: res.deviceId,
         removeDevice: Boolean(removeDevice)
     });
+    disconnectNotificationStreams({
+        uid,
+        clientId: res.clientId || undefined,
+        deviceId: res.deviceId || undefined
+    });
     return {
         success: true,
         sessionId: res.sessionId,
@@ -497,6 +505,14 @@ export async function revokeUnifiedClientSessions(uid, clientId, { keepCurrent =
             deviceId: item.deviceId,
             removeDevice: Boolean(removeDevices)
         });
+        disconnectNotificationStreams({
+            uid,
+            clientId: item.clientId || clientId,
+            deviceId: item.deviceId || undefined
+        });
+    }
+    if (!keepCurrent) {
+        disconnectNotificationStreams({ uid, clientId });
     }
     return {
         success: true,
@@ -515,6 +531,11 @@ export async function revokeUnifiedOtherSessions(uid, currentHash = '', { remove
             clientId: item.clientId,
             deviceId: item.deviceId,
             removeDevice: Boolean(removeDevices)
+        });
+        disconnectNotificationStreams({
+            uid,
+            clientId: item.clientId || undefined,
+            deviceId: item.deviceId || undefined
         });
     }
     return {

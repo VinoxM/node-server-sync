@@ -6,12 +6,14 @@ import { checkBodyKeyNotEmptyArray, checkBodyKeysNotBlank } from '#utils/preChec
 import { decryptionBodyKeys } from '#utils/preHandleUtil.js';
 import { getRequestDeviceId, getRequestRealIp, getRequestTokenHash } from '#utils/requestUtil.js';
 import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { USER_ROLE } from '#modules/account/constants/roleConst.js';
 import {
+    createAccountByAdmin,
     getMyAccess,
     getRbacMeta,
     listUsersWithRoles,
-    registerAccount,
     resetPassword,
+    resetUserPasswordByAdmin,
     resolveUserAccess,
     updateUserRoles,
     userLogin,
@@ -49,6 +51,12 @@ const needUserManageAuth = Object.freeze({
     permissions: Object.freeze([PERMISSION.USER_MANAGE])
 });
 
+const needAdminUserManageAuth = Object.freeze({
+    clients: Object.freeze([NEED_AUTH_CLIENT.MANAGE]),
+    roles: Object.freeze([USER_ROLE.ADMIN]),
+    permissions: Object.freeze([PERMISSION.USER_MANAGE])
+});
+
 /**
  * 用户账户、身份认证、跨端设备会话与 RBAC 角色管理路由模块 (`/auth/*`)
  */
@@ -56,15 +64,20 @@ export default defineRoutes({
     basePath: "/auth",
 
     /**
-     * 用户注册接口
-     * 请求体参数：{ uname: string, password: string(AES加密密文) }
+     * 管理员创建新用户接口（仅限内网 client-manage 的 admin 管理员调用，服务端生成一次性随机初始密码）
+     * 请求体参数：{ uname: string, roles?: string[] }
+     * 响应：{ uid: number, uname: string, roles: string[], initialPassword: string }
      */
     "/register": {
         method: POST,
+        allowCIDR,
         needSecret,
-        preCheck: req => checkBodyKeysNotBlank(req, ['uname', 'password']),
-        preHandle: req => decryptionBodyKeys(req, ['password']),
-        callback: async (/** @type {ApiRequest} */ req) => registerAccount(req.body.uname, req.body.password)
+        needAuth: needAdminUserManageAuth,
+        ignoreReturnPrint: true,
+        preCheck: req => checkBodyKeysNotBlank(req, ['uname']),
+        callback: async (/** @type {ApiRequest} */ req) => createAccountByAdmin(req.body.uname, {
+            roles: req.body?.roles
+        })
     },
 
     /**
@@ -298,7 +311,7 @@ export default defineRoutes({
     },
 
     /**
-     * 调整指定用户的角色集合（防移除最后一名 admin，并联动清理缓存与高权限会话）
+     * 调整指定用户的角色集合（防移除最后一名 admin，并联动清理缓存与精准回收失权客户端会话）
      * 请求体参数：{ uid: number, roles: string[] }
      */
     '/admin/updateUserRoles': {
@@ -308,5 +321,23 @@ export default defineRoutes({
         needAuth: needUserManageAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['uid']) && checkBodyKeyNotEmptyArray(req, 'roles'),
         callback: (/** @type {ApiRequest} */ req) => updateUserRoles(req.body.uid, req.body.roles)
+    },
+
+    /**
+     * 管理员重置非管理员用户密码（仅限内网 client-manage 的 admin 调用，禁止重置本人或其他 admin）
+     * 请求体参数：{ uid: number }
+     * 响应：{ uid: number, uname: string, temporaryPassword: string }
+     */
+    '/admin/resetUserPassword': {
+        method: POST,
+        allowCIDR,
+        needSecret,
+        needAuth: needAdminUserManageAuth,
+        ignoreReturnPrint: true,
+        preCheck: req => checkBodyKeysNotBlank(req, ['uid']),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return resetUserPasswordByAdmin(userInfo?.id, req.body.uid);
+        }
     }
 });

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import accountRep from '#modules/account/repository/accountRep.js';
 import userRoleRep from '#modules/account/repository/userRoleRep.js';
 import {
@@ -10,8 +11,17 @@ import {
     USER_ROLE,
     USER_ROLE_DEFINITIONS,
     USER_ROLE_MAP,
+    VALID_USER_ROLES,
     normalizeUserRole
 } from '#modules/account/constants/roleConst.js';
+import {
+    NOTIFICATION_EVENT,
+    NOTIFICATION_LEVEL
+} from '#modules/notification/constants/notificationConst.js';
+import {
+    disconnectNotificationStreams,
+    pushNotification
+} from '#modules/notification/service/notificationService.js';
 import {
     hasAllPermissions,
     normalizeRoles,
@@ -31,15 +41,80 @@ import {
     clearAllDeviceTokensForUid,
     handleSessionRevoked,
     revokePreviousDeviceToken,
+    revokeUnifiedClientSessions,
     upsertDeviceBinding
 } from './userDeviceService.js';
 
 const accountDbName = 'account';
+const CLIENT_PASSWORD_SALT_HEX = Buffer.from('mAou5820.authorization', 'utf8').toString('hex');
+const INITIAL_PASSWORD_LENGTH = 12;
+const INITIAL_PASSWORD_UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const INITIAL_PASSWORD_LOWER = 'abcdefghjkmnpqrstuvwxyz';
+const INITIAL_PASSWORD_DIGITS = '23456789';
+const INITIAL_PASSWORD_ALL = `${INITIAL_PASSWORD_UPPER}${INITIAL_PASSWORD_LOWER}${INITIAL_PASSWORD_DIGITS}`;
 
 /**
- * 注册新用户账户（新用户默认仅拥有 ['user'] 基准角色）
+ * 按与全端前端完全一致的加盐 SHA-256 算法计算入库密码哈希
+ * @param {string} plainPassword
+ * @returns {string}
+ */
+export function hashClientPassword(plainPassword) {
+    return crypto
+        .createHash('sha256')
+        .update(`${String(plainPassword ?? '')}${CLIENT_PASSWORD_SALT_HEX}`, 'utf8')
+        .digest('hex');
+}
+
+/**
+ * 生成去混淆字符的高熵一次性随机初始密码（保证包含大写字母、小写字母与数字）
+ * @param {number} [length=12]
+ * @returns {string}
+ */
+export function generateInitialPassword(length = INITIAL_PASSWORD_LENGTH) {
+    const targetLen = Math.max(8, Number(length) || INITIAL_PASSWORD_LENGTH);
+    const chars = [
+        INITIAL_PASSWORD_UPPER[crypto.randomInt(INITIAL_PASSWORD_UPPER.length)],
+        INITIAL_PASSWORD_LOWER[crypto.randomInt(INITIAL_PASSWORD_LOWER.length)],
+        INITIAL_PASSWORD_DIGITS[crypto.randomInt(INITIAL_PASSWORD_DIGITS.length)]
+    ];
+    while (chars.length < targetLen) {
+        chars.push(INITIAL_PASSWORD_ALL[crypto.randomInt(INITIAL_PASSWORD_ALL.length)]);
+    }
+    for (let i = chars.length - 1; i > 0; i--) {
+        const j = crypto.randomInt(i + 1);
+        [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    return chars.join('');
+}
+
+function validateAssignableRoles(rawRoles) {
+    if (!Array.isArray(rawRoles) || rawRoles.length === 0) {
+        __throwMessage('At least one valid role is required.', -1, 400);
+    }
+
+    const cleanRoles = [];
+    const seen = new Set();
+    for (const item of rawRoles) {
+        const normalized = normalizeUserRole(item);
+        if (!normalized) {
+            __throwMessage(`Unsupported role: ${String(item)}`, -1, 400);
+        }
+        if (!USER_ROLE_MAP[normalized]?.assignable) {
+            __throwMessage(`Role is not assignable: ${normalized}`, -1, 400);
+        }
+        if (!seen.has(normalized)) {
+            seen.add(normalized);
+            cleanRoles.push(normalized);
+        }
+    }
+
+    return normalizeRoles(cleanRoles, { fallbackToDefault: false });
+}
+
+/**
+ * 注册新用户账户（底层服务接口，兼容既有单元测试；新用户默认仅拥有 ['user'] 基准角色）
  * @param {string} uname - 用户名
- * @param {string} password - 用户密码（加密后的密文）
+ * @param {string} password - 用户密码（客户端加盐 SHA-256 哈希）
  * @returns {Promise<void>}
  * @throws {object} 当用户名已存在或插入失败时抛出错误消息
  */
@@ -52,6 +127,107 @@ export async function registerAccount(uname, password) {
         }
     }
     __throwMessage('User already exists.', -1);
+}
+
+/**
+ * 管理员在后台创建新用户：服务端生成 12 位一次性随机初始密码并按客户端同款算法哈希入库
+ * @param {string} rawUname
+ * @param {{ roles?: string[] }} [options]
+ * @returns {Promise<{ uid: number, uname: string, roles: string[], initialPassword: string }>}
+ */
+export async function createAccountByAdmin(rawUname, { roles } = {}) {
+    const uname = typeof rawUname === 'string' ? rawUname.trim() : '';
+    if (uname.length < 2 || uname.length > 64 || /[\s\x00-\x1f]/.test(uname)) {
+        __throwMessage('Invalid username (2-64 chars, no whitespace).', -1, 400);
+    }
+
+    const finalRoles = roles !== undefined && roles !== null
+        ? validateAssignableRoles(roles)
+        : [USER_ROLE.USER];
+
+    const exists = await accountRep.userExists(uname);
+    if (exists) {
+        __throwMessage('User already exists.', -1, 400);
+    }
+
+    const initialPassword = generateInitialPassword(INITIAL_PASSWORD_LENGTH);
+    const passwordHash = hashClientPassword(initialPassword);
+    const rows = await accountRep.insertOne(uname, passwordHash);
+    if (rows !== 1) {
+        __throwMessage('User already exists.', -1, 400);
+    }
+
+    const created = await accountRep.selectByUname(uname);
+    const uid = Number(created?.id);
+    if (!Number.isInteger(uid) || uid <= 0) {
+        __throwMessage('Failed to load created user.', -1, 500);
+    }
+
+    await __sqliteDB.getTransactionDB(async (tx) => {
+        await userRoleRep.replaceRolesInTx(uid, finalRoles, tx);
+    }, null, accountDbName);
+
+    invalidateUserAccessCache(uid);
+    const resolved = resolvePermissionsFromRoles(finalRoles);
+
+    return {
+        uid,
+        uname: created.uname,
+        roles: resolved.roles,
+        initialPassword
+    };
+}
+
+/**
+ * 管理员重置非管理员用户密码：生成 12 位一次性随机临时密码、强制清空目标用户全端会话
+ * 严禁管理员通过此接口重置本人或其他管理员密码
+ * @param {number} operatorUid - 当前操作管理员 UID
+ * @param {number} targetUid - 目标非管理员用户 UID
+ * @returns {Promise<{ uid: number, uname: string, temporaryPassword: string }>}
+ */
+export async function resetUserPasswordByAdmin(operatorUid, targetUid) {
+    const uid = Number(targetUid);
+    if (!Number.isInteger(uid) || uid <= 0) {
+        __throwMessage('Valid uid is required.', -1, 400);
+    }
+    if (Number(operatorUid) === uid) {
+        __throwMessage('Forbidden: cannot reset your own password via admin endpoint.', -403, 403);
+    }
+
+    const user = await accountRep.selectById(uid);
+    if (!user) {
+        __throwMessage('User not found.', -1, 404);
+    }
+
+    // 实时读取数据库角色，严禁重置任何 admin 角色用户密码
+    const dbRoles = await userRoleRep.selectRolesByUid(uid);
+    const normalizedRoles = normalizeRoles(dbRoles);
+    if (normalizedRoles.includes(USER_ROLE.ADMIN)) {
+        __throwMessage('Forbidden: cannot reset password of an admin user.', -403, 403);
+    }
+
+    const temporaryPassword = generateInitialPassword(INITIAL_PASSWORD_LENGTH);
+    const passwordHash = hashClientPassword(temporaryPassword);
+    const rows = await accountRep.updatePasswordByUname(user.uname, passwordHash);
+    if (rows !== 1) {
+        __throwMessage('Update password error.', -1, 500);
+    }
+
+    await deleteTokenByUid(uid);
+    await clearAllDeviceTokensForUid(uid);
+    disconnectNotificationStreams({ uid });
+
+    __log?.info?.('[AccountAdmin] Admin reset non-admin user password', {
+        operatorUid: Number(operatorUid) || null,
+        targetUid: uid,
+        targetUname: user.uname
+    });
+
+    return {
+        uid,
+        uname: user.uname,
+        temporaryPassword
+    };
 }
 
 /**
@@ -76,6 +252,7 @@ export async function resetPassword(uname, password, newPassword) {
     } else {
         await deleteTokenByUid(user.id);
         await clearAllDeviceTokensForUid(user.id);
+        disconnectNotificationStreams({ uid: user.id });
     }
 }
 
@@ -215,6 +392,13 @@ export async function userLogout(hash, options = {}) {
         deviceId: options?.deviceId || null,
         removeDevice: Boolean(options?.removeDevice)
     });
+    if (options?.uid) {
+        disconnectNotificationStreams({
+            uid: options.uid,
+            clientId: options.clientId || undefined,
+            deviceId: options.deviceId || undefined
+        });
+    }
 }
 
 /**
@@ -228,10 +412,11 @@ export async function getUserByUnameAndPwd(uname, password) {
 }
 
 /**
- * 启动期管理员角色幂等同步（读取 `auth.adminUsers`，只增不删，避免升级锁死）
- * @returns {Promise<{ granted: string[], adminCount: number }>}
+ * 启动期管理员角色幂等同步 + 扫描未知/失效角色记录并发送系统告警通知（只告警不自动删库）
+ * @param {{ notify?: (payload: object, createBy?: string) => Promise<any> | any }} [options={}]
+ * @returns {Promise<{ granted: string[], adminCount: number, unknownRoles: Array<{ role: string, count: number, uids: number[] }> }>}
  */
-export async function bootstrapAccountRoles() {
+export async function bootstrapAccountRoles({ notify } = {}) {
     const rawAdminUsers = __env?.get?.('auth.adminUsers', []);
     const adminUnames = Array.isArray(rawAdminUsers)
         ? rawAdminUsers.map((u) => String(u || '').trim()).filter(Boolean)
@@ -259,7 +444,54 @@ export async function bootstrapAccountRoles() {
         __log?.warn?.('[AccountRBAC] No admin user configured in user_roles. Set auth.adminUsers in config to grant admin access.');
     }
 
-    return { granted, adminCount };
+    // 扫描 user_roles 中不在 VALID_USER_ROLES 白名单里的孤儿/未知角色记录（只告警不删库）
+    const allRoleRows = await userRoleRep.selectAllUserRoles();
+    const unknownMap = new Map();
+    for (const row of allRoleRows) {
+        const roleName = String(row?.role ?? '').trim();
+        if (!roleName || !VALID_USER_ROLES.includes(roleName)) {
+            const key = roleName || '(empty)';
+            if (!unknownMap.has(key)) {
+                unknownMap.set(key, new Set());
+            }
+            const uidNum = Number(row?.uid);
+            if (Number.isInteger(uidNum) && uidNum > 0) {
+                unknownMap.get(key).add(uidNum);
+            }
+        }
+    }
+
+    const unknownRoles = Array.from(unknownMap.entries())
+        .map(([role, uidSet]) => ({
+            role,
+            count: uidSet.size,
+            uids: Array.from(uidSet).sort((a, b) => a - b)
+        }))
+        .sort((a, b) => a.role.localeCompare(b.role));
+
+    if (unknownRoles.length > 0) {
+        const summaryText = unknownRoles.map((item) => `${item.role} (${item.count}人)`).join('、');
+        __log?.warn?.(`[AccountRBAC] Detected unknown role(s) in user_roles: ${summaryText}`);
+
+        const notifier = typeof notify === 'function' ? notify : pushNotification;
+        try {
+            await Promise.resolve(notifier({
+                event: NOTIFICATION_EVENT.SYSTEM_CONFIG,
+                title: '账号系统检测到未知角色记录',
+                message: `检测到未在代码中声明的历史角色：${summaryText}。运行时已自动过滤并回落为默认权限，请核查 roleConst.js 或在管理后台重新保存对应用户角色以清理残留。`,
+                extra: {
+                    action: 'unknown-roles-detected',
+                    level: NOTIFICATION_LEVEL.WARN,
+                    component: 'account-rbac',
+                    unknownRoles: unknownRoles.map(({ role, count }) => ({ role, count }))
+                }
+            }, 'AccountRBAC'));
+        } catch (err) {
+            __log?.warn?.('[AccountRBAC] Failed to push unknown roles warning notification:', err?.message || err);
+        }
+    }
+
+    return { granted, adminCount, unknownRoles };
 }
 
 /**
@@ -330,27 +562,7 @@ export async function updateUserRoles(targetUid, rawRoles) {
     if (!Number.isInteger(uid) || uid <= 0) {
         __throwMessage('Valid uid is required.', -1, 400);
     }
-    if (!Array.isArray(rawRoles) || rawRoles.length === 0) {
-        __throwMessage('At least one valid role is required.', -1, 400);
-    }
-
-    const cleanRoles = [];
-    const seen = new Set();
-    for (const item of rawRoles) {
-        const normalized = normalizeUserRole(item);
-        if (!normalized) {
-            __throwMessage(`Unsupported role: ${String(item)}`, -1, 400);
-        }
-        if (!USER_ROLE_MAP[normalized]?.assignable) {
-            __throwMessage(`Role is not assignable: ${normalized}`, -1, 400);
-        }
-        if (!seen.has(normalized)) {
-            seen.add(normalized);
-            cleanRoles.push(normalized);
-        }
-    }
-
-    const finalRoles = normalizeRoles(cleanRoles, { fallbackToDefault: false });
+    const finalRoles = validateAssignableRoles(rawRoles);
     const user = await accountRep.selectById(uid);
     if (!user) {
         __throwMessage('User not found.', -1, 404);
@@ -375,13 +587,17 @@ export async function updateUserRoles(targetUid, rawRoles) {
     invalidateApiTokenCacheByUid(uid);
 
     const resolved = resolvePermissionsFromRoles(finalRoles);
-    const lostManageAccess = hasAllPermissions(previousAccess.permissions, PERMISSION.MANAGE_ACCESS)
-        && !hasAllPermissions(resolved.permissions, PERMISSION.MANAGE_ACCESS);
-
-    if (lostManageAccess) {
-        await Promise.resolve(deleteTokenByUid(uid)).catch((err) => {
-            __log?.warn?.('[AccountRBAC] Failed to revoke Redis tokens after role downgrade:', err?.message || err);
-        });
+    for (const [clientId, requiredPerms] of Object.entries(CLIENT_REQUIRED_PERMISSIONS)) {
+        const hadAccess = hasAllPermissions(previousAccess.permissions, requiredPerms);
+        const stillHasAccess = hasAllPermissions(resolved.permissions, requiredPerms);
+        if (hadAccess && !stillHasAccess) {
+            await revokeUnifiedClientSessions(uid, clientId, {
+                keepCurrent: false,
+                removeDevices: false
+            }).catch((err) => {
+                __log?.warn?.(`[AccountRBAC] Failed to revoke ${clientId} sessions after role downgrade:`, err?.message || err);
+            });
+        }
     }
 
     return {

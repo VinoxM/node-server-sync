@@ -58,5 +58,20 @@ export default {
         const arr = Array.from(subsIds);
         sql += new Array(arr.length).fill('?').join(',') + ')';
         return __sqliteDB.selectAll(sql, arr, null, dbName);
+    },
+
+    /**
+     * 根据多个 RSS 订阅 ID 批量查询关联的 (uid, rssSubscribeId) 列表（供追番更新写扩散定向通知）
+     * @param {Array<number|string>} subsIds
+     * @returns {Promise<QueryResult<{ uid: number, rssSubscribeId: number }>>}
+     */
+    selectUidAndSubsBySubsIds: (subsIds) => {
+        if (__isEmptyArray(subsIds)) {
+            return Promise.resolve({ rows: 0, data: [] });
+        }
+        const arr = Array.from(subsIds);
+        const placeholders = new Array(arr.length).fill('?').join(',');
+        const sql = `SELECT uid, rss_subs_id as rssSubscribeId FROM user_rss_favorites WHERE rss_subs_id IN (${placeholders})`;
+        return __sqliteDB.selectAll(sql, arr, null, dbName);
     }
 };

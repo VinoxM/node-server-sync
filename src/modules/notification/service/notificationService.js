@@ -1,11 +1,17 @@
+import { Tracer } from '#core/infra/tracer.js';
 import notificationRep from '../repository/notificationRep.js';
 import {
+    DEFAULT_NOTIFICATION_SCOPE,
     NOTIFICATION_CHANNEL,
     NOTIFICATION_EVENT,
     NOTIFICATION_EVENT_META,
-    NOTIFICATION_LEVEL
+    NOTIFICATION_LEVEL,
+    NOTIFICATION_SCOPE_TYPE
 } from '../constants/notificationConst.js';
-import { normalizeNotificationLevel } from '../utils/notificationUtil.js';
+import { normalizeNotificationLevel, safeSerializeExtra } from '../utils/notificationUtil.js';
+import { broadcastSSE, closeSSEClients } from '#modules/socket/sseStorage.js';
+import { getClientsByChannel } from '#modules/socket/wsStorage.js';
+import { listUserRssFavoritesBySubsIds } from '#modules/account/service/rssFavoritesService.js';
 
 function safeParseExtra(rawExtra) {
     if (rawExtra === undefined || rawExtra === null) {
@@ -27,16 +33,57 @@ function safeParseExtra(rawExtra) {
 }
 
 /**
- * 存储/发布一条频道通知消息
- * @param {Object} data - 通知消息载荷
- * @param {string} [data.channel] - 频道名称
- * @param {string} [data.event] - 事件名称
- * @param {string} [data.title] - 消息标题
- * @param {string} [data.message] - 消息文本
- * @param {string|object} [data.extra] - 附加信息
- * @param {string} [data.createBy] - 发送者
- * @returns {Promise<{ lastId: number, createTime: Date }>}
- * @throws {{ msg: string }} 当通知内容均为空时拒绝
+ * 归一化广播与入库的 extra 载荷：自动注入当前上下文 traceId 与标准 level，并执行超长裁剪保护
+ * @param {any} rawExtra
+ * @returns {Record<string, any>}
+ */
+export function enrichNotificationExtra(rawExtra) {
+    let normalized;
+    if (rawExtra && typeof rawExtra === 'object' && !Array.isArray(rawExtra)) {
+        normalized = { ...rawExtra };
+    } else if (rawExtra !== undefined && rawExtra !== null) {
+        normalized = { value: rawExtra };
+    } else {
+        normalized = {};
+    }
+
+    normalized.level = normalizeNotificationLevel(normalized.level ?? NOTIFICATION_LEVEL.INFO);
+
+    const currentTraceId = Tracer?.getTraceId?.();
+    if (currentTraceId && currentTraceId !== '-' && !normalized.traceId) {
+        normalized.traceId = currentTraceId;
+    }
+
+    const serialized = safeSerializeExtra(normalized);
+    try {
+        return serialized ? JSON.parse(serialized) : normalized;
+    } catch {
+        return normalized;
+    }
+}
+
+/**
+ * 将数据库通知行格式化为标准推送/查询对象
+ * @param {any} row
+ */
+export function formatNotificationRow(row) {
+    const parsedExtra = safeParseExtra(row.extra);
+    return {
+        id: row.id,
+        channel: row.channel || NOTIFICATION_CHANNEL.NOTIFICATION,
+        event: row.event || NOTIFICATION_EVENT.MESSAGE,
+        title: row.title || null,
+        message: row.message || '',
+        extra: parsedExtra,
+        scopeType: row.scopeType || DEFAULT_NOTIFICATION_SCOPE.TYPE,
+        scopeValue: row.scopeValue || DEFAULT_NOTIFICATION_SCOPE.VALUE,
+        createTime: row.createTime,
+        createBy: row.createBy
+    };
+}
+
+/**
+ * 存储一条频道通知消息
  */
 export async function storeNotification(data) {
     if (!data || typeof data !== 'object') {
@@ -55,12 +102,226 @@ export async function storeNotification(data) {
 }
 
 /**
- * 获取指定频道的增量通知消息列表（供 WebSocket 增量补拉使用）
- * @param {string} [channel] - 频道名称
- * @param {number} lastId - 上次拉取到的最大 ID 游标
- * @param {number} [limit=-1] - 查询条数上限
- * @param {string} [event] - 可选的事件过滤
- * @returns {Promise<Array<{ id: number, channel: string, event: string, title: string, message: string, extra: string, createBy: string, createTime: string }>>} 通知记录列表
+ * 统一发布并按受众模型投递一条通知（默认归口运维权限 `ops:notification:read`）
+ * @param {string|{
+ *   channel?: string,
+ *   event?: string,
+ *   title?: string,
+ *   message?: string,
+ *   extra?: any,
+ *   scopeType?: 'permission' | 'user' | 'broadcast',
+ *   scopeValue?: string,
+ *   createBy?: string
+ * }} payload
+ * @param {string} [createBy='Server']
+ * @returns {Promise<{ lastId: number, createTime: Date }>}
+ */
+export async function pushNotification(payload, createBy) {
+    if (!payload) return Promise.reject({ msg: 'Notification payload cannot be empty.' });
+
+    let logicalChannel = NOTIFICATION_CHANNEL.NOTIFICATION;
+    let event = NOTIFICATION_EVENT.MESSAGE;
+    let title = null;
+    let message = '';
+    let extra = null;
+    let scopeType = DEFAULT_NOTIFICATION_SCOPE.TYPE;
+    let scopeValue = DEFAULT_NOTIFICATION_SCOPE.VALUE;
+    let finalCreateBy = createBy;
+
+    if (typeof payload === 'string') {
+        message = payload;
+        extra = enrichNotificationExtra(null);
+        finalCreateBy = finalCreateBy ?? 'Server';
+    } else if (typeof payload === 'object' && payload !== null) {
+        logicalChannel = payload.channel || NOTIFICATION_CHANNEL.NOTIFICATION;
+        event = payload.event || NOTIFICATION_EVENT.MESSAGE;
+        title = payload.title || null;
+        message = payload.message || '';
+        extra = enrichNotificationExtra(payload.extra);
+        scopeType = payload.scopeType || DEFAULT_NOTIFICATION_SCOPE.TYPE;
+        scopeValue = payload.scopeValue !== undefined && payload.scopeValue !== null && String(payload.scopeValue).trim() !== ''
+            ? String(payload.scopeValue).trim()
+            : (scopeType === NOTIFICATION_SCOPE_TYPE.BROADCAST ? '*' : DEFAULT_NOTIFICATION_SCOPE.VALUE);
+        finalCreateBy = payload.createBy || finalCreateBy || 'Server';
+    } else {
+        return Promise.reject({ msg: 'Invalid payload type: string or object expected.' });
+    }
+
+    const { lastId, createTime } = await storeNotification({
+        channel: logicalChannel,
+        event,
+        title,
+        message,
+        extra,
+        scopeType,
+        scopeValue,
+        createBy: finalCreateBy
+    });
+
+    const broadcastData = {
+        id: lastId,
+        channel: logicalChannel,
+        event,
+        title,
+        message,
+        extra,
+        createTime,
+        createBy: finalCreateBy
+    };
+
+    const targetUid = scopeType === NOTIFICATION_SCOPE_TYPE.USER ? Number(scopeValue) : null;
+    await broadcastSSE(NOTIFICATION_CHANNEL.NOTIFICATION, event, broadcastData, {
+        eventId: lastId,
+        logicalChannel,
+        scopeType,
+        scopeValue,
+        ...(Number.isInteger(targetUid) && targetUid > 0 ? { targetUid } : {})
+    });
+
+    // 过渡期兼容：若仍有旧版 WebSocket 客户端连接 /channel/notification，仅向其转发原运维频道通知（绝不转发定向个人通知）
+    if (scopeType === NOTIFICATION_SCOPE_TYPE.PERMISSION && logicalChannel === NOTIFICATION_CHANNEL.NOTIFICATION) {
+        getClientsByChannel(NOTIFICATION_CHANNEL.NOTIFICATION).forEach((client) => client.send(broadcastData));
+    }
+
+    return { lastId, createTime };
+}
+
+/**
+ * 向指定用户定向推送一条个人通知（写库 + SSE 按 uid $O(1)$ 投递）
+ * @param {number} uid
+ * @param {string|{ channel?: string, event?: string, title?: string, message?: string, extra?: any }} payload
+ * @param {string} [createBy='Server']
+ */
+export async function pushUserNotification(uid, payload, createBy = 'Server') {
+    const numUid = Number(uid);
+    if (!Number.isInteger(numUid) || numUid <= 0) {
+        return Promise.reject({ msg: 'Valid target uid is required.' });
+    }
+    const base = typeof payload === 'string' ? { message: payload } : { ...(payload || {}) };
+    return pushNotification({
+        ...base,
+        scopeType: NOTIFICATION_SCOPE_TYPE.USER,
+        scopeValue: String(numUid)
+    }, createBy);
+}
+
+/**
+ * 向全部已登录用户发布一条全员广播通知
+ * @param {string|{ channel?: string, event?: string, title?: string, message?: string, extra?: any }} payload
+ * @param {string} [createBy='Server']
+ */
+export async function pushBroadcastNotification(payload, createBy = 'Server') {
+    const base = typeof payload === 'string' ? { message: payload } : { ...(payload || {}) };
+    return pushNotification({
+        ...base,
+        scopeType: NOTIFICATION_SCOPE_TYPE.BROADCAST,
+        scopeValue: '*'
+    }, createBy);
+}
+
+/**
+ * 追番 RSS 订阅更新通知（写扩散 Fan-out on Write）：
+ * 为每位收藏了更新番剧的用户分别写入一条 `scope_type = 'user'` 个人通知并精准投递至其在线 SSE 连接
+ * @param {string|Array<{ rssSubsId: number|string, torrent?: string, title?: string }>} message
+ * @param {string} [createBy='Server']
+ * @returns {Promise<{ deliveredUsers: number, results: Array<{ uid: number, lastId: number }> }>}
+ */
+export async function pushRssSubscription(message, createBy = 'Server') {
+    let items;
+    if (Array.isArray(message)) {
+        items = message;
+    } else if (typeof message === 'string') {
+        try {
+            const parsed = JSON.parse(message);
+            items = Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return Promise.reject({ msg: 'Invalid rssSubscription JSON message.' });
+        }
+    } else {
+        return Promise.reject({ msg: 'Invalid rssSubscription message type.' });
+    }
+
+    if (items.length === 0) {
+        return { deliveredUsers: 0, results: [] };
+    }
+
+    const subsIds = Array.from(
+        new Set(items.map((it) => Number(it?.rssSubsId)).filter((id) => Number.isInteger(id) && id > 0))
+    );
+    if (subsIds.length === 0) {
+        return { deliveredUsers: 0, results: [] };
+    }
+
+    const favorites = await listUserRssFavoritesBySubsIds(subsIds);
+    const itemsByUid = new Map();
+    for (const fav of favorites) {
+        const uid = Number(fav.uid);
+        const subId = Number(fav.rssSubscribeId);
+        if (!Number.isInteger(uid) || uid <= 0) continue;
+        const matched = items.filter((it) => Number(it?.rssSubsId) === subId);
+        if (matched.length === 0) continue;
+        if (!itemsByUid.has(uid)) {
+            itemsByUid.set(uid, []);
+        }
+        itemsByUid.get(uid).push(...matched);
+    }
+
+    const results = [];
+    for (const [uid, userItems] of itemsByUid.entries()) {
+        const { lastId } = await pushUserNotification(uid, {
+            channel: NOTIFICATION_CHANNEL.RSS_SUBSCRIPTION,
+            event: NOTIFICATION_EVENT.ANIME_RSS_SUBSCRIBE,
+            title: '追番订阅更新',
+            message: JSON.stringify(userItems),
+            extra: {
+                action: 'updated',
+                level: NOTIFICATION_LEVEL.INFO,
+                count: userItems.length,
+                items: userItems
+            }
+        }, createBy);
+        results.push({ uid, lastId });
+    }
+
+    return { deliveredUsers: results.length, results };
+}
+
+/**
+ * 主动断开匹配的在线通知 SSE 连接（登出、踢设备、改密、管理员重置密码、降权失权时调用）
+ * @param {{ uid?: number, clientId?: string, deviceId?: string }} filter
+ * @returns {number} 实际关闭的连接数
+ */
+export function disconnectNotificationStreams({ uid, clientId, deviceId } = {}) {
+    const numUid = uid !== undefined && uid !== null ? Number(uid) : null;
+    const cleanClientId = typeof clientId === 'string' && clientId.trim() ? clientId.trim() : null;
+    const cleanDeviceId = typeof deviceId === 'string' && deviceId.trim() ? deviceId.trim() : null;
+    if (!numUid && !cleanClientId && !cleanDeviceId) return 0;
+
+    return closeSSEClients(NOTIFICATION_CHANNEL.NOTIFICATION, (client) => {
+        if (numUid && client.getUid() !== numUid) return false;
+        if (cleanClientId && client.getClientId() !== cleanClientId) return false;
+        if (cleanDeviceId && client.getDeviceId() !== cleanDeviceId) return false;
+        return true;
+    });
+}
+
+/**
+ * 获取指定认证用户可访问的历史增量通知列表（SQL 层受众过滤）
+ */
+export async function getAccessibleNotifications({ uid, permissions, hasWildcard, channels, lastId, limit }) {
+    const rows = await notificationRep.selectAccessibleNotifications({
+        uid,
+        permissions,
+        hasWildcard,
+        channels,
+        lastId,
+        limit
+    });
+    return rows.map(formatNotificationRow);
+}
+
+/**
+ * 获取指定频道的增量通知消息列表（兼容旧版 WebSocket 增量补拉）
  */
 export async function getNotification(channel, lastId, limit, event) {
     return notificationRep.selectNotification({ channel, lastId, event }, limit).then(res => res.data);
@@ -68,17 +329,6 @@ export async function getNotification(channel, lastId, limit, event) {
 
 /**
  * 面向运维排查与 MCP 的倒序通知/告警检索接口
- * @param {{
- *   channel?: string,
- *   event?: string,
- *   levels?: string[] | string,
- *   keyword?: string,
- *   traceId?: string,
- *   sinceHours?: number,
- *   sinceTime?: string | Date,
- *   limit?: number
- * }} [options={}]
- * @returns {Promise<{ total: number, returned: number, items: Array<any> }>}
  */
 export async function queryNotifications(options = {}) {
     const channel = options.channel ?? NOTIFICATION_CHANNEL.NOTIFICATION;
@@ -135,6 +385,8 @@ export async function queryNotifications(options = {}) {
             title: row.title || null,
             message: row.message || '',
             extra: parsedExtra,
+            scopeType: row.scopeType || DEFAULT_NOTIFICATION_SCOPE.TYPE,
+            scopeValue: row.scopeValue || DEFAULT_NOTIFICATION_SCOPE.VALUE,
             createBy: row.createBy,
             createTime: row.createTime
         };
