@@ -1,13 +1,13 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
-import { MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
+import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
 import apiTokenService from '#modules/account/service/apiTokenService.js';
 import { resolveUserAccess } from '#modules/account/service/rbacService.js';
 
 const { POST } = apiMethodConst;
 const needAuth = Object.freeze({
-    clients: Object.freeze([...MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT.MANAGE, NEED_AUTH_CLIENT.ACCOUNT])
+    clients: Object.freeze([NEED_AUTH_CLIENT.ACCOUNT])
 });
 const needSecret = () => 'mAou5820.magic-book';
 

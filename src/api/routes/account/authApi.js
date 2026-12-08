@@ -35,6 +35,10 @@ const { POST } = apiMethodConst;
 /** 获取鉴权模块通信秘钥 */
 const needSecret = () => 'mAou5820.authorization';
 
+const needAccountAuth = Object.freeze({
+    clients: Object.freeze([NEED_AUTH_CLIENT.ACCOUNT])
+});
+
 const needUserReadAuth = Object.freeze({
     clients: Object.freeze([NEED_AUTH_CLIENT.MANAGE]),
     permissions: Object.freeze([PERMISSION.USER_READ])
@@ -64,15 +68,27 @@ export default defineRoutes({
     },
 
     /**
-     * 用户修改/重置密码接口
-     * 请求体参数：{ uname: string, password: string(原密码密文), newPassword: string(新密码密文) }
+     * 用户修改/重置密码接口（仅限 client-account 已登录用户修改本人密码）
+     * 请求体参数：{ uname?: string, password: string(原密码密文), newPassword: string(新密码密文) }
      */
     '/resetPassword': {
         method: POST,
         needSecret,
-        preCheck: req => checkBodyKeysNotBlank(req, ['uname', 'password', 'newPassword']),
+        needAuth: needAccountAuth,
+        preCheck: req => checkBodyKeysNotBlank(req, ['password', 'newPassword']),
         preHandle: req => decryptionBodyKeys(req, ['password', 'newPassword']),
-        callback: async (/** @type {ApiRequest} */ req) => resetPassword(req.body.uname, req.body.password, req.body.newPassword)
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            const currentUname = String(userInfo?.uname || '').trim();
+            if (!currentUname) {
+                __throwMessage('Permission denied.', -401, 401);
+            }
+            const requestedUname = typeof req.body?.uname === 'string' ? req.body.uname.trim() : '';
+            if (requestedUname && requestedUname !== currentUname) {
+                __throwMessage('Forbidden: cannot reset another user password.', -403, 403);
+            }
+            return resetPassword(currentUname, req.body.password, req.body.newPassword);
+        }
     },
 
     /**
@@ -154,12 +170,12 @@ export default defineRoutes({
     },
 
     /**
-     * 列出当前登录用户在全端的「在线会话 + 离线已登记设备」融合视图（全量 camelCase）
+     * 列出当前登录用户在全端的「在线会话 + 离线已登记设备」融合视图（全量 camelCase，仅限 client-account）
      */
     '/sessions/list': {
         method: POST,
         needSecret,
-        needAuth: true,
+        needAuth: needAccountAuth,
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
             const currentHash = getRequestTokenHash(req);
@@ -168,13 +184,13 @@ export default defineRoutes({
     },
 
     /**
-     * 按脱敏 sessionId 下线当前用户的单个指定会话（可选联动移除设备记录）
+     * 按脱敏 sessionId 下线当前用户的单个指定会话（可选联动移除设备记录，仅限 client-account）
      * 请求体参数：{ sessionId: string, removeDevice?: boolean }
      */
     '/sessions/revoke': {
         method: POST,
         needSecret,
-        needAuth: true,
+        needAuth: needAccountAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['sessionId']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
@@ -185,13 +201,13 @@ export default defineRoutes({
     },
 
     /**
-     * 下线当前用户在指定客户端下的全部会话（默认保留当前会话）
+     * 下线当前用户在指定客户端下的全部会话（默认保留当前会话，仅限 client-account）
      * 请求体参数：{ clientId: string, keepCurrent?: boolean, removeDevices?: boolean }
      */
     '/sessions/revokeClient': {
         method: POST,
         needSecret,
-        needAuth: true,
+        needAuth: needAccountAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['clientId']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
@@ -206,13 +222,13 @@ export default defineRoutes({
     },
 
     /**
-     * 一键下线当前用户除当前会话外的全部其他端活跃会话
+     * 一键下线当前用户除当前会话外的全部其他端活跃会话（仅限 client-account）
      * 请求体参数：{ removeDevices?: boolean }
      */
     '/sessions/revokeOthers': {
         method: POST,
         needSecret,
-        needAuth: true,
+        needAuth: needAccountAuth,
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
             const currentHash = getRequestTokenHash(req);
@@ -223,13 +239,13 @@ export default defineRoutes({
     },
 
     /**
-     * 自定义设备备注名（置空或 null 恢复默认自动识别名）
+     * 自定义设备备注名（置空或 null 恢复默认自动识别名，仅限 client-account）
      * 请求体参数：{ clientId: string, deviceId: string, customName: string | null }
      */
     '/devices/rename': {
         method: POST,
         needSecret,
-        needAuth: true,
+        needAuth: needAccountAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['clientId', 'deviceId']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
@@ -242,13 +258,13 @@ export default defineRoutes({
     },
 
     /**
-     * 彻底移除已登记设备并级联踢出其绑定的活跃会话
+     * 彻底移除已登记设备并级联踢出其绑定的活跃会话（仅限 client-account）
      * 请求体参数：{ clientId: string, deviceId: string }
      */
     '/devices/remove': {
         method: POST,
         needSecret,
-        needAuth: true,
+        needAuth: needAccountAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['clientId', 'deviceId']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
