@@ -127,9 +127,9 @@
 1. **阶段 1（底层修复与索引）**：补 SQL 迁移脚本与 `application-sqlite.yaml` → 修复 `aria2Socket.js` 3 处 Bug → 补齐 `retryMinio` CAS 认领。
 2. **阶段 2（收回编排权 + 双保险接入）**：新增 `moveLocalFileToMinio` 与 `handleAria2DownloadStart/Complete/Error` → 挂载 `Aria2Socket.onEvent` 监听 → 合并原 `torrentSyncSchedule.js` 升级为 `downloadSyncSchedule.js` 统一对账 → 简化 `/onDownloadComplete` 回调。
 3. **阶段 3（联调验证与脚本清理）**：
-   - [ ] 实测大文件（>1MB）走 Aria2 下载完成后，不依赖外部脚本由 WebSocket 事件自动完成剪切上传、对象大小回填与视频状态流转至 `COMPLETE`；
-   - [ ] 模拟 WebSocket 断线期间下载完成，验证 1 分钟轮询兜底能正常接管入库；
-   - [ ] 模拟 SSH 上传 MinIO 失败，验证以 `source: INGEST` 正确触发现有 Redis 指数退避自动重试并记录 `error_message`；
-   - [ ] 模拟连点 `retryMinio`，验证 CAS 拦住重复下发；
-   - [ ] 实测连续完成超过并发上限（如 6+ 个）的大文件下载，验证内部并发上传队列按 `media.aria2Upload.concurrency` 限流平稳执行；
-   - [ ] 验证通过后在 `storage` 宿主机 `aria2.conf` 中移除 `aria2_start.sh`、`aria2_complete.sh`、`aria2_error.sh` 三项外部钩子配置。
+   - [x] 实测大文件（>1MB）走 Aria2 下载完成后，不依赖外部脚本由 WebSocket 事件自动完成剪切上传、对象大小回填与视频状态流转至 `COMPLETE`；
+   - [x] 模拟 WebSocket 断线期间下载完成，验证 1 分钟轮询兜底能正常接管入库；
+   - [x] 模拟 SSH 上传 MinIO 失败，验证以 `source: INGEST` 正确触发现有 Redis 指数退避自动重试并记录 `error_message`；
+   - [x] 模拟连点 `retryMinio`，验证 CAS 拦住重复下发；
+   - [x] 实测连续完成超过并发上限（如 6+ 个）的大文件下载，验证内部并发上传队列按 `media.aria2Upload.concurrency` 限流平稳执行；
+   - [x] 验证通过后在 `storage` 宿主机 `aria2.conf` 中移除 `aria2_start.sh`、`aria2_complete.sh`、`aria2_error.sh` 三项外部钩子配置。

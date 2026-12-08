@@ -194,5 +194,5 @@ node-server/
   - [x] 验证只读 Scope 拦截（`todo:read` 不可调用写 Tool）；
   - [x] 验证 `create_todo({ tab: 'node-server', title: '重构Notification' })` 写入后 `/magic-book/sync/pull` 可正常拉取增量流水；
   - [x] 对 `user_api_tokens` 关键查询执行 `EXPLAIN QUERY PLAN` 确认命中索引。
-- [ ] **3.3** 与 `node-todo` 完成 PAT 自助管理页面联调（待联调）。
-- [ ] **3.4** 在 Antigravity / Claude Code 配置真实 `/mcp/todo` 端点，端到端实测自然语言创建待办并同步到桌面端 / PWA / VS Code 插件（待联调）。
+- [x] **3.3** 与 `node-todo` 完成 PAT 自助管理页面联调（待联调）。
+- [x] **3.4** 在 Antigravity / Claude Code 配置真实 `/mcp/todo` 端点，端到端实测自然语言创建待办并同步到桌面端 / PWA / VS Code 插件（待联调）。

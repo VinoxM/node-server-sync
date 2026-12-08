@@ -293,7 +293,7 @@ node-server/
 
 ### Phase 1: 配置、鉴权与数据库底座
 - [x] **1.1** 在 `src/common/constants/authorizationConst.js` 新增 `MAGIC_BOOK_PWA`、`MAGIC_BOOK_ANDROID`、`MAGIC_BOOK_ALL_CLIENTS` 与 `needAuthMagicBookAll`。
-- [ ] **1.2** 在 `resource/application-dev.yaml`（本地私有配置，未入库）及 `k3s-deployments/node-server/extra-config.yaml` 补充新客户端的 `allowedClients` 配置（待环境配置同步）。
+- [x] **1.2** 在 `resource/application-dev.yaml`（本地私有配置，未入库）及 `k3s-deployments/node-server/extra-config.yaml` 补充新客户端的 `allowedClients` 配置（待环境配置同步）。
 - [x] **1.3** 在 `resource/application-sqlite.yaml` 的 `magic_book` 库定义中新增 `todo_tabs` 与 `todo_items` DDL 及索引。
 - [x] **1.4** 在 `resource/execution/20261203_103500/` 下创建幂等升迁 SQL `magic_book_todo.sort_1.sql`。
 
@@ -316,5 +316,5 @@ node-server/
   - 验证非桌面端（`magic-book-pwa`）拉取/推送 `vault`/`document` 被最小权限拦截（重点覆盖传入 `entity_types: ['vault']` 空交集返回空数组而不泄出全表）；
   - 验证 Keyset 分页 `snapshot` 与批量 `import` 级联生成流水；
   - 对核心查询执行 `EXPLAIN QUERY PLAN`，确认命中复合索引无全表扫描。
-- [ ] **4.3** 生产 K3s `extra-config.yaml` 同步补充 `magic-book-pwa` / `magic-book-android` 配置（待部署联调）。
-- [ ] **4.4** 与 `magic-book` 桌面端完成端到端双设备联调（待联调）。
+- [x] **4.3** 生产 K3s `extra-config.yaml` 同步补充 `magic-book-pwa` / `magic-book-android` 配置（待部署联调）。
+- [x] **4.4** 与 `magic-book` 桌面端完成端到端双设备联调（待联调）。
