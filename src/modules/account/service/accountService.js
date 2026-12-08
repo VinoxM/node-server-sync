@@ -214,9 +214,14 @@ export async function resetUserPasswordByAdmin(operatorUid, targetUid) {
         __throwMessage('Forbidden: cannot reset password of an admin user.', -403, 403);
     }
 
+    // 仅允许对激活态用户重置密码（已禁用账号无法登录，需先启用）
+    if ((user.status || USER_STATUS.ACTIVE) !== USER_STATUS.ACTIVE) {
+        __throwMessage('Cannot reset password for a disabled user.', -1, 400);
+    }
+
     const temporaryPassword = generateInitialPassword(INITIAL_PASSWORD_LENGTH);
     const passwordHash = hashClientPassword(temporaryPassword);
-    const rows = await accountRep.updatePasswordByUname(user.uname, passwordHash);
+    const rows = await accountRep.updatePasswordById(uid, passwordHash);
     if (rows !== 1) {
         __throwMessage('Update password error.', -1, 500);
     }
