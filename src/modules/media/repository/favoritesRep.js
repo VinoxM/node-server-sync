@@ -65,32 +65,72 @@ export default {
     },
 
     /**
-     * 查询用户收藏的创作者列表
+     * 统计用户收藏的创作者总数
      * @param {number} userId - 用户 ID
      * @param {boolean} isInside - 是否包含/仅限内部私密分类
+     * @returns {Promise<number>}
+     */
+    countAuthorFavorites: async (userId, isInside) => {
+        const categoryType = isInside ? MEDIA_CATEGORY_TYPE.INSIDE : MEDIA_CATEGORY_TYPE.NORMAL;
+        const sql = `SELECT COUNT(1) AS total `
+            + `FROM favorites tbf `
+            + `LEFT JOIN authors tba ON tba.id=tbf.target_id `
+            + `LEFT JOIN categories tbc ON tbc.id=tba.category_id `
+            + `WHERE tbf.user_id=? AND tbf.target_type=? AND tbc.type=?`;
+        const row = await __sqliteDB.selectOne(sql, [userId, FAVORITES_TARGET_TYPE.AUTHOR, categoryType], null, dbName);
+        return Number(row?.total || 0);
+    },
+
+    /**
+     * 查询用户收藏的创作者列表（支持可选 LIMIT/OFFSET 分页）
+     * @param {number} userId - 用户 ID
+     * @param {boolean} isInside - 是否包含/仅限内部私密分类
+     * @param {{ limit?: number, offset?: number }|null} [pagination=null]
      * @returns {Promise<QueryResult<{ id: number, categoryId: number, category: string, authorId: number, author: string, createTime: string }>>}
      */
-    selectAuthorFavorites: (userId, isInside) => {
+    selectAuthorFavorites: (userId, isInside, pagination = null) => {
         const categoryType = isInside ? MEDIA_CATEGORY_TYPE.INSIDE : MEDIA_CATEGORY_TYPE.NORMAL;
-        const sql = `SELECT tbf.id, tbc.id AS categoryId, tbc.name AS category, tbf.target_id AS authorId, tba.name AS author, tbf.create_time `
+        let sql = `SELECT tbf.id, tbc.id AS categoryId, tbc.name AS category, tbf.target_id AS authorId, tba.name AS author, tbf.create_time `
             + `FROM favorites tbf `
             + `LEFT JOIN authors tba ON tba.id=tbf.target_id `
             + `LEFT JOIN categories tbc ON tbc.id=tba.category_id `
             + `WHERE tbf.user_id=? AND tbf.target_type=? AND tbc.type=? `
             + `ORDER BY tbf.id DESC`;
         const params = [userId, FAVORITES_TARGET_TYPE.AUTHOR, categoryType];
+        if (pagination && Number.isInteger(pagination.limit) && Number.isInteger(pagination.offset)) {
+            sql += ` LIMIT ? OFFSET ?`;
+            params.push(pagination.limit, pagination.offset);
+        }
         return __sqliteDB.selectAll(sql, params, null, dbName);
     },
 
     /**
-     * 查询用户收藏的视频列表 (包含封面链接与分类作者信息)
+     * 统计用户收藏的视频总数
      * @param {number} userId - 用户 ID
      * @param {boolean} isInside - 是否内部私密分类
+     * @returns {Promise<number>}
+     */
+    countVideoFavorites: async (userId, isInside) => {
+        const categoryType = isInside ? MEDIA_CATEGORY_TYPE.INSIDE : MEDIA_CATEGORY_TYPE.NORMAL;
+        const sql = `SELECT COUNT(DISTINCT tf.id) AS total `
+            + `FROM favorites tf `
+            + `LEFT JOIN videos tv ON tv.id=tf.target_id `
+            + `LEFT JOIN categories tc ON tc.id=tv.category_id `
+            + `WHERE tf.user_id=? AND tf.target_type=? AND tc.type=?`;
+        const row = await __sqliteDB.selectOne(sql, [userId, FAVORITES_TARGET_TYPE.VIDEO, categoryType], null, dbName);
+        return Number(row?.total || 0);
+    },
+
+    /**
+     * 查询用户收藏的视频列表 (包含封面链接与分类作者信息，支持可选 LIMIT/OFFSET 分页)
+     * @param {number} userId - 用户 ID
+     * @param {boolean} isInside - 是否内部私密分类
+     * @param {{ limit?: number, offset?: number }|null} [pagination=null]
      * @returns {Promise<QueryResult<{ id: number, videoId: number, title: string, categoryId: number, category: string, authorId: number, author: string, cover: string, createTime: string }>>}
      */
-    selectVideoFavorites: (userId, isInside) => {
+    selectVideoFavorites: (userId, isInside, pagination = null) => {
         const categoryType = isInside ? MEDIA_CATEGORY_TYPE.INSIDE : MEDIA_CATEGORY_TYPE.NORMAL;
-        const sql = `SELECT tf.id, tf.target_id AS videoId, tv.title, tv.category_id, tc.name AS category, tv.author_id, ta.name AS author, `
+        let sql = `SELECT tf.id, tf.target_id AS videoId, tv.title, tv.category_id, tc.name AS category, tv.author_id, ta.name AS author, `
             + '(SELECT link FROM video_minio WHERE video_id = tv.id AND type = ' + MEDIA_VIDEO_MINIO_TYPE.COVER + ' LIMIT 1) AS cover, '
             + `tf.create_time `
             + `FROM favorites tf `
@@ -100,7 +140,12 @@ export default {
             + `WHERE tf.user_id=? AND tf.target_type=? AND tc.type=? `
             + `GROUP BY tf.id `
             + `ORDER BY tf.id DESC`;
-        return __sqliteDB.selectAll(sql, [userId, FAVORITES_TARGET_TYPE.VIDEO, categoryType], null, dbName);
+        const params = [userId, FAVORITES_TARGET_TYPE.VIDEO, categoryType];
+        if (pagination && Number.isInteger(pagination.limit) && Number.isInteger(pagination.offset)) {
+            sql += ` LIMIT ? OFFSET ?`;
+            params.push(pagination.limit, pagination.offset);
+        }
+        return __sqliteDB.selectAll(sql, params, null, dbName);
     },
 
     /**

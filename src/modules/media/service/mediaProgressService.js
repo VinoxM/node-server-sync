@@ -107,8 +107,8 @@ export async function getMediaVideoProgress(userInfo, isInside, videoId) {
  * @returns {Promise<{ total: number, pageNum: number, pageSize: number, record: Array<any> }>}
  */
 export async function getUserMediaPlayHistory(userInfo, isInside, pageNum = 1, pageSize = 20) {
-    const safePageNum = Math.max(1, Number(pageNum) || 1);
-    const safePageSize = Math.max(1, Number(pageSize) || 20);
+    const safePageNum = Math.max(1, Number.parseInt(pageNum, 10) || 1);
+    const safePageSize = Math.min(120, Math.max(1, Number.parseInt(pageSize, 10) || 20));
     if (!userInfo?.id) {
         return { total: 0, pageNum: safePageNum, pageSize: safePageSize, record: [] };
     }

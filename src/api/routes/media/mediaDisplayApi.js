@@ -192,7 +192,8 @@ export default defineRoutes({
     // ================= 收藏相关 =================
 
     /**
-     * 获取用户收藏的视频列表
+     * 获取用户收藏的视频列表（传 pageNum/pageSize 返回分页对象，不传兼容返回全量数组）
+     * 请求体参数：{ pageNum?: number, pageSize?: number }
      */
     "/getFavoritesVideo": {
         method: POST,
@@ -203,12 +204,16 @@ export default defineRoutes({
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = await decodeAuthorization(req);
             userInfo || __throwMessage('Permission denied.', -401, 401);
-            return getUserFavorites(userInfo.id, FAVORITES_TARGET_TYPE.VIDEO, isInsideRequest(req));
+            return getUserFavorites(userInfo.id, FAVORITES_TARGET_TYPE.VIDEO, isInsideRequest(req), {
+                pageNum: req.body?.pageNum,
+                pageSize: req.body?.pageSize
+            });
         }
     },
 
     /**
-     * 获取用户收藏的创作者列表
+     * 获取用户收藏的创作者列表（传 pageNum/pageSize 返回分页对象，不传兼容返回全量数组）
+     * 请求体参数：{ pageNum?: number, pageSize?: number }
      */
     "/getFavoritesAuthor": {
         method: POST,
@@ -219,7 +224,10 @@ export default defineRoutes({
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = await decodeAuthorization(req);
             userInfo || __throwMessage('Permission denied.', -401, 401);
-            return getUserFavorites(userInfo.id, FAVORITES_TARGET_TYPE.AUTHOR, isInsideRequest(req));
+            return getUserFavorites(userInfo.id, FAVORITES_TARGET_TYPE.AUTHOR, isInsideRequest(req), {
+                pageNum: req.body?.pageNum,
+                pageSize: req.body?.pageSize
+            });
         }
     },
 
