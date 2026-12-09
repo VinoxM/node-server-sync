@@ -504,23 +504,7 @@ sqlite:
           );
           CREATE INDEX `idx_ss_summary_at` ON storage_summary(`summary_at`);
     magic_book:
-      # 1. 客户端设备与会话状态表
-      - tableName: sync_devices
-        DDL: |
-          CREATE TABLE sync_devices (
-            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-            `uid` INTEGER NOT NULL,
-            `device_id` VARCHAR(64) NOT NULL,
-            `device_name` VARCHAR(100) NOT NULL,
-            `platform` VARCHAR(32) NOT NULL,
-            `last_active_time` DATETIME NOT NULL,
-            `create_time` DATETIME NOT NULL,
-            `token_hash` VARCHAR(64) DEFAULT NULL,
-            CONSTRAINT `idx_sync_devices_uid_device` UNIQUE (`uid`, `device_id`)
-          );
-          CREATE INDEX `idx_sync_devices_uid` ON sync_devices(`uid`);
-
-      # 2. 档案元数据表 (对应客户端 profiles)
+      # 1. 档案元数据表 (对应客户端 profiles)
       - tableName: sync_profiles
         DDL: |
           CREATE TABLE sync_profiles (

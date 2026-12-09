@@ -777,7 +777,6 @@ const isSqliteDbConfigured = (dbName) => {
 };
 
 const MAGIC_BOOK_USER_TABLES = Object.freeze([
-    'sync_devices',
     'sync_profiles',
     'sync_documents',
     'sync_changelog',
