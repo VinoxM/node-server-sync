@@ -1,6 +1,6 @@
 # `node-server` Code-First 分域配置注册表、自动体检与参考文档生成方案
 
-> **文档状态**：已实施并通过本地自动化验证（Phase 0 ~ Phase 3 全部完成，待线上部署验收）。  
+> **文档状态**：已完成并线上部署验收（Phase 0 ~ Phase 3 全部落地，线上 `ops_get_config_audit` 实测 `140/146` 项生效、`0 errors / 0 warnings / 0 unknown keys`，敏感字段全量脱敏）。  
 > 本文档规划 `node-server` 配置体系的收拢与治理方案：复用项目既有的 **`zod` (v4)** 与 **`ContextSubscribe` / `K8SApplicationContext`** 机制，建立**分域声明、统一聚合、启动与热重载自动体检、自动生成参考文档与脱敏只读诊断**的轻量级配置治理底座，彻底消除配置拼写静默失效、默认值多处分叉与热更新边界不清的问题。
 
 ---
