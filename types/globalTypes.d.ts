@@ -111,6 +111,8 @@ declare global {
         get<T = any>(key: string, defaultValue?: T): T;
         /** 获取环境配置项并尝试执行数学/表达式计算 (基于 mathjs) */
         getEvaluate<T = any>(key: string, defaultValue?: T): T;
+        /** 获取当前生效的完整配置快照副本 */
+        getSnapshot(): Record<string, any>;
         /** 注册环境配置刷新监听订阅者 */
         subscribe(sub: ContextSubscribe | any): void;
         /** 注销环境配置刷新监听订阅者 */

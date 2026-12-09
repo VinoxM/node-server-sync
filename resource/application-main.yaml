@@ -89,7 +89,7 @@ schedule:
     cron: 0 0 4 * * *
   mediaCrawl:
     enable: true
-    corn: 0 14 0/2 * * *
+    cron: 0 14 0/2 * * *
   mediaTagClean:
     enable: true
     cron: 0 30 3 * * *
@@ -120,7 +120,7 @@ rss:
   awaitRssUpdating:
     - /anime/rss/initSubjectSubscribe
     - /anime/rss/updateSubscribe
-    - /anime/suject/update.fin
+    - /anime/subject/update.fin
   episodeMatches:
     - .*?\[([0-9]{1,4}(\.5)?)(v[0-3])?\].*
     - .*?[-～] ([0-9]{1,4}(\.5)?)(v[0-3])? .*
@@ -128,7 +128,7 @@ rss:
     - .*?【([0-9]{1,4}(\.5)?)(v[0-3])?】.*
     - .*? ([0-9]{1,4}(\.5)?)(v[0-3])? .*
     - .*?E([0-9]{1,4}(\.5)?)(v[0-3])? .*
-    - .*?[S[1-9]{1}E([0-9]{1,4}(\.5)?)(v[0-3])?].*
+    - .*?\[S[1-9]{1}E([0-9]{1,4}(\.5)?)(v[0-3])?\].*
     - .*?★([0-9]{1,4}(\.5)?)(v[0-3])?★.
     - .*?\.S[0-9]{1,2}E([0-9]{1,3})\.
     - .*?\[[0-9]{1,4}\(([0-9]{1,4})\)].*

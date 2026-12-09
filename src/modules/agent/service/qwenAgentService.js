@@ -86,16 +86,11 @@ const SINGLE_EPISODE_RE = /^\d{1,4}(\.5)?$/;
 const RANGE_EPISODE_RE = /^(\d{1,4}(?:\.5)?)\s*[-~～]\s*(\d{1,4}(?:\.5)?)$/;
 
 /**
- * 动态获取 Qwen 服务 Base URL (兼容 down-stream.qwen.baseURL 与 down-stream.qwen.url)
+ * 动态获取 Qwen 服务 Base URL
  * @returns {string} Base URL
  */
 export function getQwenBaseURL() {
-    let url = __env.get('down-stream.qwen.baseURL');
-    if (!url) {
-        const fullUrl = __env.get('down-stream.qwen.url', QWEN_SERVICE_BASE_URL);
-        url = String(fullUrl).replace(/\/v1\/chat\/completions\/?$/, '');
-    }
-    return url || QWEN_SERVICE_BASE_URL;
+    return __env.get('down-stream.qwen.baseURL', QWEN_SERVICE_BASE_URL);
 }
 
 /**

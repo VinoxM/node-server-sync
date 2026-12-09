@@ -17,7 +17,8 @@
     "scripts": {
         "dev": "node ./src/application.js --active=main,sqlite,dev",
         "temp": "node ./temporary/application.js --active=main,sqlite,dev --temporary",
-        "normal": "node ./src/application.js"
+        "normal": "node ./src/application.js",
+        "gen:config-doc": "node ./scripts/generateConfigDocs.js"
     },
     "author": "",
     "license": "ISC",

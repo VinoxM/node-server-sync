@@ -31,7 +31,7 @@ class IpBlocker {
         if (!IpBlocker.instance.ready()) {
             const blockerConfig = __env.get('api.ipBlocker', { enable: false });
             if (blockerConfig.enable) {
-                const blockTime = __env.getEvaluate('api.ipBlocker.blockTime', 1000 * 60 * 6 * 24);
+                const blockTime = __env.getEvaluate('api.ipBlocker.blockTime', 1000 * 60 * 60 * 24);
                 const maxInterval = __env.getEvaluate('api.ipBlocker.maxInterval', 1000 * 60);
                 IpBlocker.instance.initialize(blockerConfig.maxCount, maxInterval, blockTime);
             }

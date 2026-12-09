@@ -6,6 +6,7 @@ import { evaluate } from 'mathjs';
 import { initializeSshScripts } from "#modules/ssh/sshScriptService.js";
 import { gracefulShutdownSchedule } from "#jobs/scheduleDispatcher.js";
 import { shutdownHook, SHUTDOWN_PRIORITY } from "#core/infra/shutdownHook.js";
+import { runConfigAudit } from "#common/config/configAuditService.js";
 
 /**
  * 全局挂载的基础工具函数集合
@@ -151,13 +152,15 @@ async function setupGlobal(rootPath) {
                 return defaultValue;
             }
         },
+        getSnapshot: () => applicationContext.getSnapshot(),
         subscribe: (sub) => applicationContext.addListen(sub),
         unsubscribe: (sub) => applicationContext.removeListen(sub),
         isDev: () => applicationContext.isActive?.('dev')
     };
 
-    // 8. 启动日志后台工作线程 (Worker)
+    // 8. 启动日志后台工作线程 (Worker) 并执行配置体检（仅告警不阻断启动）
     setupLoggerWorker(__env.get('logger.savePath'));
+    await runConfigAudit({ trigger: 'startup' });
 
     // 9. 初始化数据库并挂载实例
     await initializeDB();

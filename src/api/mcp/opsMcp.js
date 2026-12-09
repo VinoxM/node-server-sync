@@ -16,6 +16,7 @@ import {
     triggerScheduleJobForMcp,
     triggerStorageSummaryForMcp
 } from '#modules/ops/service/opsMcpService.js';
+import { getConfigDiagnosticsForMcp } from '#common/config/configAuditService.js';
 
 const OPS_ANY_READ_SCOPES = Object.freeze([
     API_TOKEN_SCOPES.OPS_SCHEDULE_READ,
@@ -60,6 +61,22 @@ export default defineMcpModule({
             },
             handler: ({ alert_hours }, ctx) =>
                 getHealthOverviewForMcp(ctx.auth.scopes, { alertHours: alert_hours })
+        },
+        {
+            name: 'get_config_audit',
+            description: 'Inspect the latest Code-First configuration audit report (errors, unknown keys, warnings) and sanitized active configuration values with all secrets masked.',
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+                section: z.string().optional().describe('Optional config section id filter (e.g. core, api, auth, storage, schedule, ai, business)'),
+                only_issues: z.boolean().optional().describe('When true, only return config items with warnings or errors (default false)'),
+                include_values: z.boolean().optional().describe('Include sanitized section key-value listings alongside the audit report (default true)')
+            },
+            handler: ({ section, only_issues, include_values }) =>
+                getConfigDiagnosticsForMcp({
+                    section,
+                    onlyIssues: Boolean(only_issues),
+                    includeValues: include_values !== false
+                })
         },
         {
             name: 'list_jobs',

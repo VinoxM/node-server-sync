@@ -4,6 +4,7 @@ import yaml from 'yaml';
 import { Worker } from 'worker_threads';
 import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from "#modules/notification/constants/notificationConst.js";
+import { runConfigAudit } from '#common/config/configAuditService.js';
 
 const DEFAULT_CONFIG_MAP_NAME = 'node-server-extra-config';
 
@@ -83,6 +84,7 @@ export class K8SApplicationContext extends ApplicationContext {
                 await this_.#superLoad();
                 this_.#mergeConfiguration(message.data);
                 this_.refreshContext();
+                void runConfigAudit({ trigger: 'k3s-reload', snapshot: this_.getSnapshot() });
                 pushNotification({
                     event: NOTIFICATION_EVENT.SYSTEM_CONFIG,
                     title: 'K3S 系统配置热更新',

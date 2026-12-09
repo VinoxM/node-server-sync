@@ -7,6 +7,7 @@ import { LRUCache } from "../infra/extendMap.js";
 import { Tracer } from "../infra/tracer.js";
 
 const defaultApplicationType = "yaml";
+const CACHE_NOT_FOUND = Symbol('CACHE_NOT_FOUND');
 const parserHandler = {
     yaml: YAML,
     json: JSON,
@@ -114,11 +115,12 @@ export class ApplicationContext {
      */
     getProperty(key, defaultValue) {
         if (this.#propertyCache.has(key)) {
-            return this.#propertyCache.get(key);
+            const cached = this.#propertyCache.get(key);
+            return tryClone(cached === CACHE_NOT_FOUND ? defaultValue : cached);
         }
-        const result = getItem(this.#context, key, defaultValue);
-        this.#propertyCache.set(key, result);
-        return tryClone(result);
+        const raw = getItem(this.#context, key, CACHE_NOT_FOUND);
+        this.#propertyCache.set(key, raw);
+        return tryClone(raw === CACHE_NOT_FOUND ? defaultValue : raw);
     }
 
     /**

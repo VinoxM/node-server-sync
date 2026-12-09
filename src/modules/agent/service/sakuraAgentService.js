@@ -17,16 +17,11 @@ export const sakuraTranslatePrompt = new PromptTemplate({
 });
 
 /**
- * 动态获取 Sakura 服务 Base URL (兼容 down-stream.sakura.baseURL 与 down-stream.sakura.url)
+ * 动态获取 Sakura 服务 Base URL
  * @returns {string} Base URL
  */
 export function getSakuraBaseURL() {
-    let url = __env.get('down-stream.sakura.baseURL');
-    if (!url) {
-        const fullUrl = __env.get('down-stream.sakura.url', SAKURA_SERVICE_BASE_URL);
-        url = String(fullUrl).replace(/\/v1\/chat\/completions\/?$/, '');
-    }
-    return url || SAKURA_SERVICE_BASE_URL;
+    return __env.get('down-stream.sakura.baseURL', SAKURA_SERVICE_BASE_URL);
 }
 
 /**
