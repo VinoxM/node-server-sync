@@ -69,6 +69,8 @@ export default defineFilter({
                     uname: access.uname || userInfo.uname,
                     nickname: access.nickname,
                     displayName: access.displayName,
+                    avatarVersion: access.avatarVersion,
+                    avatarUrl: access.avatarUrl,
                     status: access.status,
                     roles: access.roles,
                     permissions: access.permissions

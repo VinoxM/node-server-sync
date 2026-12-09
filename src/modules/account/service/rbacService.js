@@ -1,6 +1,6 @@
 import accountRep from '../repository/accountRep.js';
 import userRoleRep from '../repository/userRoleRep.js';
-import { resolveDisplayName, USER_STATUS } from '../constants/accountConst.js';
+import { parseAvatarMeta, resolveDisplayName, USER_STATUS } from '../constants/accountConst.js';
 import { USER_ROLE } from '../constants/roleConst.js';
 import { resolvePermissionsFromRoles } from '../utils/rbacUtil.js';
 
@@ -16,6 +16,10 @@ const USER_ACCESS_CACHE_TTL_MS = 30 * 1000;
  *   uname: string,
  *   nickname: string,
  *   displayName: string,
+ *   avatarMinioLink: string|null,
+ *   avatarVersion: string|null,
+ *   avatarMime: string|null,
+ *   avatarUrl: string|null,
  *   roles: string[],
  *   permissions: string[],
  *   hasWildcard: boolean,
@@ -44,6 +48,10 @@ export async function resolveUserAccess(uid) {
             uname: '',
             nickname: '',
             displayName: '',
+            avatarMinioLink: null,
+            avatarVersion: null,
+            avatarMime: null,
+            avatarUrl: null,
             roles: [],
             permissions: [],
             hasWildcard: false,
@@ -75,6 +83,10 @@ export async function resolveUserAccess(uid) {
             uname: '',
             nickname: '',
             displayName: '',
+            avatarMinioLink: null,
+            avatarVersion: null,
+            avatarMime: null,
+            avatarUrl: null,
             roles: [],
             permissions: [],
             hasWildcard: false,
@@ -96,6 +108,7 @@ export async function resolveUserAccess(uid) {
     const uname = String(user.uname || '').trim();
     const nickname = resolveDisplayName(user.nickname, uname);
     const displayName = resolveDisplayName(nickname, uname);
+    const avatarMeta = parseAvatarMeta(numUid, user.avatarMinioLink);
     const resolved = resolvePermissionsFromRoles(dbRoles);
 
     const value = {
@@ -106,6 +119,10 @@ export async function resolveUserAccess(uid) {
         uname,
         nickname,
         displayName,
+        avatarMinioLink: avatarMeta.avatarMinioLink,
+        avatarVersion: avatarMeta.avatarVersion,
+        avatarMime: avatarMeta.avatarMime,
+        avatarUrl: avatarMeta.avatarUrl,
         roles: resolved.roles,
         permissions: resolved.permissions,
         hasWildcard: resolved.hasWildcard,

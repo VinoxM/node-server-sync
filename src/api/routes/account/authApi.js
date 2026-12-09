@@ -1,5 +1,6 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
+import apiContentTypeConst from '#constants/apiContentTypeConst.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
 import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
 import { checkBodyKeyNotEmptyArray, checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
@@ -24,6 +25,11 @@ import {
     userLogout
 } from '#modules/account/service/accountService.js';
 import {
+    deleteMyAvatar,
+    streamUserAvatar,
+    uploadMyAvatar
+} from '#modules/account/service/accountAvatarService.js';
+import {
     listUnifiedUserSessions,
     removeUserDevice,
     renameUserDevice,
@@ -36,7 +42,9 @@ import {
     verifyClient
 } from '#modules/authorization/authorizationService.js';
 
-const { POST } = apiMethodConst;
+const { GET, POST } = apiMethodConst;
+const { TYPE_MULTIPART } = apiContentTypeConst;
+const AVATAR_UPLOAD_BODY_LIMIT = 512 * 1024;
 
 /** 获取鉴权模块通信秘钥 */
 const needSecret = () => 'mAou5820.authorization';
@@ -153,8 +161,8 @@ export default defineRoutes({
     },
 
     /**
-     * 校验当前 Token 登录有效性并返回用户基础信息、展示昵称、角色与权限列表
-     * 响应：{ uid, uname, nickname, displayName, roles, permissions }
+     * 校验当前 Token 登录有效性并返回用户基础信息、展示昵称、头像、角色与权限列表
+     * 响应：{ uid, uname, nickname, displayName, avatarVersion, avatarUrl, roles, permissions }
      */
     '/checkAuth': {
         method: POST,
@@ -162,7 +170,10 @@ export default defineRoutes({
         needAuth: true,
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
-            const access = userInfo?.roles && userInfo?.permissions && userInfo?.displayName !== undefined
+            const access = userInfo?.roles
+                && userInfo?.permissions
+                && userInfo?.displayName !== undefined
+                && userInfo?.avatarUrl !== undefined
                 ? userInfo
                 : await resolveUserAccess(userInfo?.id);
             const uname = access.uname || userInfo?.uname || '';
@@ -173,6 +184,8 @@ export default defineRoutes({
                 uname,
                 nickname,
                 displayName,
+                avatarVersion: access.avatarVersion ?? null,
+                avatarUrl: access.avatarUrl ?? null,
                 roles: access.roles,
                 permissions: access.permissions
             };
@@ -192,6 +205,54 @@ export default defineRoutes({
             return updateMyProfile(userInfo?.id, {
                 nickname: req.body?.nickname
             });
+        }
+    },
+
+    /**
+     * 当前登录用户上传或更换头像（仅限 client-account，multipart/form-data 字段 avatar，零原生依赖魔数/尺寸校验后落 MinIO）
+     * 响应：{ uid, avatarVersion, avatarUrl }
+     */
+    '/account/avatar': {
+        method: POST,
+        needSecret,
+        needAuth: needAccountAuth,
+        acceptType: TYPE_MULTIPART,
+        bodyLimit: AVATAR_UPLOAD_BODY_LIMIT,
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return uploadMyAvatar(userInfo?.id, req.files);
+        }
+    },
+
+    /**
+     * 当前登录用户移除自定义头像并恢复默认首字母占位（仅限 client-account）
+     * 响应：{ uid, avatarVersion: null, avatarUrl: null }
+     */
+    '/account/avatar/delete': {
+        method: POST,
+        needSecret,
+        needAuth: needAccountAuth,
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return deleteMyAvatar(userInfo?.id);
+        }
+    },
+
+    /**
+     * 用户头像公开只读静态代理接口（支持 ?v= 缓存穿透与 ETag 304）
+     * 路由正则匹配：`/auth/avatar/:uid`
+     */
+    '/avatar/(\\d+)$': {
+        pathRegex: true,
+        method: GET,
+        ignoreSecret: true,
+        ignoreReturnPrint: true,
+        callback: async (/** @type {ApiRequest} */ req, /** @type {ApiResponse} */ res) => {
+            const targetUid = req.params?.[0];
+            if (__isBlank(targetUid)) {
+                __throwMessage('Not Found', -404, 404);
+            }
+            await streamUserAvatar(targetUid, req, res);
         }
     },
 

@@ -205,6 +205,7 @@ sqlite:
             `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
             `uname` varchar(50) NOT NULL,
             `nickname` varchar(50) DEFAULT NULL,
+            `avatar_minio_link` varchar(255) DEFAULT NULL,
             `password` varchar(64) NOT NULL,
             `status` varchar(16) NOT NULL DEFAULT 'active',
             `disabled_at` datetime DEFAULT NULL,

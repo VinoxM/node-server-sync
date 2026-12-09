@@ -56,17 +56,17 @@ export default {
      * @returns {Promise<{ id: number, uname: string, nickname: string|null, password: string, status: string, disabledAt: string|null }|null>}
      */
     selectByUname: (uname) => {
-        const sql = `SELECT id, uname, nickname, password, status, disabled_at AS disabledAt FROM auth_user WHERE uname = ?`;
+        const sql = `SELECT id, uname, nickname, avatar_minio_link AS avatarMinioLink, password, status, disabled_at AS disabledAt FROM auth_user WHERE uname = ?`;
         return __sqliteDB.selectOne(sql, [uname], null, dbName);
     },
 
     /**
      * 按主键 ID 查询含密码的完整记录（供自助改密使用）
      * @param {number} uid
-     * @returns {Promise<{ id: number, uname: string, nickname: string|null, password: string, status: string, disabledAt: string|null }|null>}
+     * @returns {Promise<{ id: number, uname: string, nickname: string|null, avatarMinioLink: string|null, password: string, status: string, disabledAt: string|null }|null>}
      */
     selectByIdWithPassword: (uid) => {
-        const sql = `SELECT id, uname, nickname, password, status, disabled_at AS disabledAt FROM auth_user WHERE id = ?`;
+        const sql = `SELECT id, uname, nickname, avatar_minio_link AS avatarMinioLink, password, status, disabled_at AS disabledAt FROM auth_user WHERE id = ?`;
         return __sqliteDB.selectOne(sql, [Number(uid)], null, dbName);
     },
 
@@ -74,10 +74,10 @@ export default {
      * 根据用户名与密码查询用户基础信息（用于登录验证）
      * @param {string} uname - 用户名
      * @param {string} password - 加密后的密码密文
-     * @returns {Promise<{ id: number, uname: string, nickname: string|null, status: string }|null>}
+     * @returns {Promise<{ id: number, uname: string, nickname: string|null, avatarMinioLink: string|null, status: string }|null>}
      */
     selectByUnameAndPassword: (uname, password) => {
-        const sql = `SELECT id, uname, nickname, status FROM auth_user WHERE uname = ? AND password = ?`;
+        const sql = `SELECT id, uname, nickname, avatar_minio_link AS avatarMinioLink, status FROM auth_user WHERE uname = ? AND password = ?`;
         return __sqliteDB.selectOne(sql, [uname, password], null, dbName);
     },
 
@@ -146,6 +146,24 @@ export default {
     },
 
     /**
+     * 按主键 ID 更新或清空头像 MinIO 对象路径
+     * @param {number} uid
+     * @param {string|null} avatarMinioLink
+     * @returns {Promise<number>}
+     */
+    updateAvatarMinioLinkById: async (uid, avatarMinioLink) => {
+        const numUid = Number(uid);
+        if (!Number.isInteger(numUid) || numUid <= 0) {
+            return Promise.resolve(0);
+        }
+        const cleanLink = typeof avatarMinioLink === 'string' && avatarMinioLink.trim()
+            ? avatarMinioLink.trim()
+            : null;
+        const sql = 'UPDATE auth_user SET avatar_minio_link = ?, update_time = ? WHERE id = ?';
+        return __sqliteDB.update(sql, [cleanLink, new Date(), numUid], null, dbName).then(res => res.rows);
+    },
+
+    /**
      * 按主键 ID 更新登录名（可选同步更新未自定义过的 nickname）
      * @param {number} uid
      * @param {string} newUname
@@ -202,7 +220,7 @@ export default {
      * @returns {Promise<{ id: number, uname: string, nickname: string|null, status: string, disabledAt: string|null, createTime: string, updateTime: string }|null>}
      */
     selectById: (uid) => {
-        const sql = `SELECT id, uname, nickname, status, disabled_at AS disabledAt, create_time AS createTime, update_time AS updateTime FROM auth_user WHERE id = ?`;
+        const sql = `SELECT id, uname, nickname, avatar_minio_link AS avatarMinioLink, status, disabled_at AS disabledAt, create_time AS createTime, update_time AS updateTime FROM auth_user WHERE id = ?`;
         return __sqliteDB.selectOne(sql, [Number(uid)], null, dbName);
     },
 
@@ -226,7 +244,7 @@ export default {
      * @returns {Promise<Array<{ id: number, uname: string, nickname: string|null, status: string, disabledAt: string|null, createTime: string, updateTime: string }>>}
      */
     selectAllSafe: async () => {
-        const sql = `SELECT id, uname, nickname, status, disabled_at AS disabledAt, create_time AS createTime, update_time AS updateTime FROM auth_user ORDER BY id ASC`;
+        const sql = `SELECT id, uname, nickname, avatar_minio_link AS avatarMinioLink, status, disabled_at AS disabledAt, create_time AS createTime, update_time AS updateTime FROM auth_user ORDER BY id ASC`;
         const res = await __sqliteDB.selectAll(sql, [], null, dbName);
         return res?.data || [];
     }

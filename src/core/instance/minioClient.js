@@ -93,7 +93,7 @@ class MinioClient extends ContextSubscribe {
      * @returns {boolean}
      */
     #clientReady(label = this.#defaultLabel) {
-        return this.#client.get(label) !== null;
+        return Boolean(this.#client.get(label));
     }
 
     /**
@@ -238,17 +238,39 @@ class MinioClient extends ContextSubscribe {
      * @param {string} minioLink - 目标资源链接 (格式: bucket/objectName)
      * @param {Buffer} bufferContent - 二进制 Buffer 内容
      * @param {Record<string, any>} [metaData={}] - 附加元数据 (如 Content-Type)
-     * @param {(err: any, label: string) => void} [errorCallback] - 异常回调
+     * @param {((err: any, label: string) => void)|{ autoCreateBucket?: boolean }} [errorCallbackOrOptions] - 异常回调或可选配置
+     * @param {{ autoCreateBucket?: boolean }} [options={}] - 可选配置（如捕获 NoSuchBucket 自动建桶并重试一次）
      * @returns {Promise<Minio.UploadedObjectInfo|null>}
      */
-    async putObject(minioLink, bufferContent, metaData = {}, errorCallback) {
+    async putObject(minioLink, bufferContent, metaData = {}, errorCallbackOrOptions, options = {}) {
         if (!(bufferContent instanceof Buffer)) return null;
+        const isOptionsArg = errorCallbackOrOptions && typeof errorCallbackOrOptions === 'object' && !__isFunction(errorCallbackOrOptions);
+        const errorCallback = isOptionsArg ? undefined : errorCallbackOrOptions;
+        const resolvedOptions = isOptionsArg ? errorCallbackOrOptions : (options || {});
+        const autoCreateBucket = Boolean(resolvedOptions?.autoCreateBucket);
+
         const bufferLength = bufferContent.length;
         const label = this.#getSuitableMinioLabel(minioLink);
         try {
             this.#clientReady(label) || __throwMessage(`Minio not ready.`);
+            const client = this.#client.get(label);
             const { bucket, objectName } = splitMinioLink(minioLink);
-            return await this.#client.get(label).putObject(bucket, objectName, bufferContent, bufferLength, metaData);
+            try {
+                return await client.putObject(bucket, objectName, bufferContent, bufferLength, metaData);
+            } catch (putErr) {
+                if (autoCreateBucket && isNoSuchBucketError(putErr)) {
+                    try {
+                        await client.makeBucket(bucket);
+                        __log.info(`[Minio] Auto-created missing bucket: ${bucket} (${label}).`);
+                    } catch (bucketErr) {
+                        if (!isBucketAlreadyExistsError(bucketErr)) {
+                            throw bucketErr;
+                        }
+                    }
+                    return await client.putObject(bucket, objectName, bufferContent, bufferLength, metaData);
+                }
+                throw putErr;
+            }
         } catch (ex) {
             if (__isFunction(errorCallback)) {
                 errorCallback(ex, label);
@@ -258,6 +280,17 @@ class MinioClient extends ContextSubscribe {
         }
         return null;
     }
+}
+
+function isNoSuchBucketError(err) {
+    const code = String(err?.code || '');
+    const message = String(err?.message || '');
+    return code === 'NoSuchBucket' || message.includes('NoSuchBucket') || message.includes('specified bucket does not exist');
+}
+
+function isBucketAlreadyExistsError(err) {
+    const code = String(err?.code || '');
+    return code === 'BucketAlreadyOwnedByYou' || code === 'BucketAlreadyExists';
 }
 
 /**

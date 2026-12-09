@@ -21,9 +21,11 @@ const PARSE_STRATEGIES = {
     },
     [TYPE_FORM]: (buffer, charset) => queryStringParse(iconv.decode(buffer, charset || 'utf8')),
     [TYPE_TEXT]: (buffer, charset) => iconv.decode(buffer, charset || 'utf8'),
-    [TYPE_MULTIPART]: (buffer, charset, req) => {
-        const boundary = req.headers['content-type'].split('boundary=')[1];
-        if (!boundary) throw { code: -4, msg: 'Invalid multipart boundary', status: 400 };
+    [TYPE_MULTIPART]: (buffer, charset, req, contentType) => {
+        const boundary = contentType?.parameters?.boundary;
+        if (!boundary || typeof boundary !== 'string' || !boundary.trim()) {
+            throw { code: -4, msg: 'Invalid multipart boundary', status: 400 };
+        }
         return parseMultipart(buffer, boundary);
     }
 };
@@ -51,11 +53,14 @@ export default defineFilter({
 
         const maxLimit = config?.bodyLimit ?? requestBodyLimit.getValue() ?? defaultRequestBodyLimit;
         let receivedLength = 0;
+        let settled = false;
         const chunks = [];
 
         req.on('data', (chunk) => {
+            if (settled) return;
             receivedLength += chunk.length;
             if (receivedLength > maxLimit) {
+                settled = true;
                 req.destroy();
                 return reject({ code: -7, msg: 'Payload Too Large', status: 413 });
             }
@@ -63,10 +68,12 @@ export default defineFilter({
         });
 
         req.on('end', () => {
+            if (settled) return;
+            settled = true;
             try {
                 const fullBuffer = Buffer.concat(chunks);
                 const charset = contentType.parameters?.charset;
-                const result = strategy(fullBuffer, charset, req);
+                const result = strategy(fullBuffer, charset, req, contentType);
                 if (contentType.type === TYPE_MULTIPART) {
                     req.body = result.fields;
                     req.files = result.files;
@@ -75,6 +82,9 @@ export default defineFilter({
                 }
                 resolve({ req, res, config });
             } catch (error) {
+                if (error && typeof error === 'object' && 'code' in error && 'status' in error) {
+                    return reject(error);
+                }
                 reject({
                     code: -1,
                     msg: 'Analysis RequestBody data error.',
@@ -85,6 +95,8 @@ export default defineFilter({
         });
 
         req.on('error', (err) => {
+            if (settled) return;
+            settled = true;
             reject({ code: -8, msg: 'Stream Error', error: err });
         });
     }

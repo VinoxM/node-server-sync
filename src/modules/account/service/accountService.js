@@ -6,6 +6,7 @@ import {
     VALID_USER_STATUSES,
     normalizeAndValidateNickname,
     normalizeAndValidateUname,
+    parseAvatarMeta,
     resolveDisplayName
 } from '#modules/account/constants/accountConst.js';
 import {
@@ -36,6 +37,7 @@ import {
 } from '#modules/account/utils/rbacUtil.js';
 import { invalidateUserAccessCache, resolveUserAccess } from './rbacService.js';
 import { invalidateApiTokenCacheByUid } from './apiTokenService.js';
+import { purgeUserAvatarByLink } from './accountAvatarService.js';
 import {
     createToken,
     deleteToken,
@@ -410,6 +412,8 @@ export async function getMyAccess(uid, clientId = '') {
         uname: user.uname,
         nickname,
         displayName: nickname,
+        avatarVersion: access.avatarVersion,
+        avatarUrl: access.avatarUrl,
         status: user.status || USER_STATUS.ACTIVE,
         client_id: clientId || '',
         roles,
@@ -614,11 +618,14 @@ export async function listUsersWithRoles() {
     return {
         users: users.map((u) => {
             const nickname = resolveDisplayName(u.nickname, u.uname);
+            const avatarMeta = parseAvatarMeta(u.id, u.avatarMinioLink);
             return {
                 id: u.id,
                 uname: u.uname,
                 nickname,
                 displayName: nickname,
+                avatarVersion: avatarMeta.avatarVersion,
+                avatarUrl: avatarMeta.avatarUrl,
                 status: u.status || USER_STATUS.ACTIVE,
                 disabledAt: u.disabledAt || null,
                 roles: normalizeRoles(rolesMap.get(Number(u.id))),
@@ -808,13 +815,18 @@ export async function deleteUserByAdmin(operatorUid, targetUid, rawConfirmUname)
     invalidateUserAccessCache(uid);
     invalidateApiTokenCacheByUid(uid);
 
-    // Step 2: 先幂等清理 3 个外部业务库（严禁触碰 kuro 库）
+    // Step 2: 先幂等清理 3 个外部业务库及 MinIO 头像对象（严禁触碰 kuro 库）
     const purged = {
         magicBook: 0,
         mediaFavorites: 0,
         userNotifications: 0,
-        accountAux: 0
+        accountAux: 0,
+        avatarDeleted: false
     };
+
+    if (user.avatarMinioLink) {
+        purged.avatarDeleted = await purgeUserAvatarByLink(user.avatarMinioLink);
+    }
 
     if (isSqliteDbConfigured('magic_book')) {
         await __sqliteDB.getTransactionDB(async (tx) => {

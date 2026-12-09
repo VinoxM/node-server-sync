@@ -37,6 +37,7 @@ api:
       - /media/*
       - /anime/*
       - /magic-book/*
+      - /auth/avatar/*
       - /mcp/*
       - /schedule/getJobSnapshots
 sse:
@@ -233,3 +234,9 @@ crawl:
     idleTimeout: 300000
     proxy: http://gateway.vinoxm.lan:7890
     args: []
+account:
+  avatar:
+    bucket: avatar
+    maxBytes: 262144
+    minDimension: 16
+    maxDimension: 512
