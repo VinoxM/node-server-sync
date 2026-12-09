@@ -1,6 +1,6 @@
 # 用户头像存储、上传与全端分发设计待办 (`node-server`)
 
-> **文档状态**：核心代码与自动化测试已完成（待人工实机联调与 K3s 上线验证；原内容抽离自 [`Todo-MagicBook.md`](./Todo-MagicBook.md) 第六章）。  
+> **文档状态**：已全部实施并完成端到端联调验收（原内容抽离自 [`Todo-MagicBook.md`](./Todo-MagicBook.md) 第六章）。  
 > **已拍板范围与选型**：
 > 1. **功能范围**：本期**仅做用户头像**（展示昵称 `nickname` / `displayName` 已在 [`Todo-AccountLifecycleAndProfile.md`](./Todo-AccountLifecycleAndProfile.md) 上线，不新建重叠的 `user_profile` 表，不新增 `bio` / `email` 等冗余字段）；
 > 2. **存储介质**：采用 **MinIO 对象存储**（复用现有 `minio-media` 实例，新增/自动确保 `avatar` 桶，经由 `node-server` 静态代理对外提供强缓存读取）；
@@ -215,7 +215,7 @@ k3s-deployments/
   - [x] 验证 `GET /auth/avatar/:uid` 正确返回 `Content-Type` / `ETag` / `CORP`、匹配 `?v=` 下发 `immutable` 强缓存、旧 `?v=` 仍返回最新头像并降级为 `max-age=60`（无 `immutable`）、`If-None-Match` 命中返回 `304`、无头像或已删除用户返回 `404`；
   - [x] 验证 `deleteUserByAdmin` 硬删除用户时同步清理 MinIO 头像对象。
 - [x] **3.3** 回归 `test/accountLifecycleAndProfile.test.js`、`test/accountPortalApi.test.js`、`test/accountRbacAuth.test.js` 全量通过（8/8 PASS）。
-- [ ] **3.4** 与 `node-account`、`node-manage` 及线上 K3s MinIO 完成端到端实机联调。
+- [x] **3.4** 与 `node-account`、`node-manage` 及线上 K3s MinIO 完成端到端实机联调（已验证通过）。
 
 ---
 
