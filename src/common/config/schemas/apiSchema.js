@@ -3,8 +3,8 @@ import { defineConfigSection, regexStringSchema } from '../defineConfigSection.j
 
 export default defineConfigSection({
     id: 'api',
-    title: 'API 网关、限流与安全过滤',
-    description: '请求体上限、通信签名默认密钥、接口/过滤器开关、令牌桶限流与恶意 IP 封禁。',
+    title: 'API 网关、限流与安全准入',
+    description: '请求体上限、通信签名默认密钥、接口动态禁用、令牌桶限流与恶意 IP 封禁。',
     order: 20,
     prefix: 'api',
     fields: {
@@ -29,17 +29,17 @@ export default defineConfigSection({
             hotReload: true,
             regexList: true
         },
-        filterDisabled: {
-            schema: z.array(z.string().min(1)).default([]),
-            typeLabel: 'string[]',
-            description: '启动期跳过注册的全局 Filter 名称列表（如开发环境禁用 ipDisabledFilter）',
-            hotReload: false
-        },
         allowHosts: {
             schema: z.array(z.string().min(1)).default([]),
             typeLabel: 'string[]',
             description: '全局允许访问来源 CIDR / 主机白名单（可选）',
             hotReload: true
+        },
+        authAuditMode: {
+            schema: z.enum(['off', 'warn', 'strict']).default('warn'),
+            typeLabel: "'off' | 'warn' | 'strict'",
+            description: '路由启动期 Default Deny 鉴权审计模式（warn 打印告警，strict 缺漏 needAuth 直接阻断启动）',
+            hotReload: false
         },
         'tokenBucket.config.enable': {
             schema: z.boolean().default(false),

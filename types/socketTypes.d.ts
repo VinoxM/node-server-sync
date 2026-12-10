@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import type { SocketClient } from '../src/core/infra/socketClient.js';
 import type { SSEClient } from '../src/core/infra/sseClient.js';
-import type { FilterExecuter } from './filterTypes.d.ts';
+import type { ApiGuardModule, ApiHandlerInterceptor, MessageConverterFn } from './lifecycleTypes.d.ts';
 import type { ApiRouteModule } from './routeTypes.d.ts';
 
 /**
@@ -46,8 +46,14 @@ export interface SSEChannelConfig {
  * API 服务启动选项
  */
 export interface ServerStartOptions {
-  /** 额外注入的自定义过滤器列表 */
-  apiFilters?: Array<FilterExecuter>;
+  /** 启动监听端口覆盖 */
+  port?: number;
+  /** 额外注入的业务准入守卫列表 */
+  guards?: Array<ApiGuardModule>;
+  /** 额外注入的处理器环绕拦截器列表 */
+  interceptors?: Array<ApiHandlerInterceptor>;
+  /** 额外注册的协议消息转换器映射（MIME -> Converter） */
+  messageConverters?: Record<string, MessageConverterFn>;
   /** 额外注入的自定义路由配置 */
   apiMapping?: Array<ApiRouteModule>;
 }

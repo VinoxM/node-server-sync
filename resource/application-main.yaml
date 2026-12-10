@@ -16,7 +16,6 @@ axios:
 api:
   requestBodyLimit: 2 * 1024 * 1024
   apiDisabled: []
-  filterDisabled: []
   tokenBucket:
     config:
       enable: false

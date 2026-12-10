@@ -42,17 +42,17 @@
 | `axios.proxy.host` | `string` | `"127.0.0.1"` | 是 | 否 | 出站代理主机地址 |
 | `axios.proxy.port` | `number` | `7890` | 是 | 否 | 出站代理端口 |
 
-## API 网关、限流与安全过滤 (`api`)
+## API 网关、限流与安全准入 (`api`)
 
-请求体上限、通信签名默认密钥、接口/过滤器开关、令牌桶限流与恶意 IP 封禁。
+请求体上限、通信签名默认密钥、接口动态禁用、令牌桶限流与恶意 IP 封禁。
 
 | 配置键 (`Key`) | 类型 | 默认值 | 热更新 | 敏感 | 说明 |
 | :--- | :--- | :--- | :---: | :---: | :--- |
 | `api.requestBodyLimit` | `expression<bytes>` | `2097152` | 是 | 否 | 全局 POST/PUT 请求体最大字节数（支持 mathjs 表达式，默认 2MB） |
 | `api.defaultSecret` | `string` | — | 是 | 是 | 未显式声明 needSecret 路由使用的默认通信签名密钥 |
 | `api.apiDisabled` | `regex[]` | `[]` | 是 | 否 | 全局禁用的 API 路径正则表达式列表 |
-| `api.filterDisabled` | `string[]` | `[]` | 否 | 否 | 启动期跳过注册的全局 Filter 名称列表（如开发环境禁用 ipDisabledFilter） |
 | `api.allowHosts` | `string[]` | `[]` | 是 | 否 | 全局允许访问来源 CIDR / 主机白名单（可选） |
+| `api.authAuditMode` | `'off' \| 'warn' \| 'strict'` | `"warn"` | 否 | 否 | 路由启动期 Default Deny 鉴权审计模式（warn 打印告警，strict 缺漏 needAuth 直接阻断启动） |
 | `api.tokenBucket.config.enable` | `boolean` | `false` | 否 | 否 | 是否启用令牌桶限流器 |
 | `api.tokenBucket.config.initSize` | `number` | `10` | 否 | 否 | 令牌桶初始令牌数 |
 | `api.tokenBucket.config.maxSize` | `number` | `100` | 否 | 否 | 令牌桶最大容量 |
