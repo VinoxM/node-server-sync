@@ -4,6 +4,8 @@
     "main": "index.js",
     "type": "module",
     "imports": {
+        "#http": "./src/core/http/index.js",
+        "#http/*": "./src/core/http/*",
         "#agent": "./src/modules/agent/index.js",
         "#agent/*": "./src/modules/agent/*",
         "#notification": "./src/modules/notification/index.js",
