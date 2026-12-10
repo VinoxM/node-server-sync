@@ -123,8 +123,8 @@ export const NOTIFICATION_EVENT_META = Object.freeze([
     Object.freeze({
         event: NOTIFICATION_EVENT.SYSTEM_CONFIG,
         label: '系统配置与基建',
-        description: 'K3S ConfigMap 等系统上下文热更新通知',
-        actions: Object.freeze(['reloaded'])
+        description: 'K3S ConfigMap 热更新与系统配置体检告警通知',
+        actions: Object.freeze(['reloaded', 'config-audit-warning'])
     }),
     Object.freeze({
         event: NOTIFICATION_EVENT.MESSAGE,
