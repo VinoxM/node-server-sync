@@ -1,20 +1,21 @@
-import apiMethodConst from "#constants/apiMethodConst.js";
-import { needAuthSingleClient } from "#constants/authorizationConst.js";
-import { defineRoutes } from "#utils/defineUtil.js";
-import { checkBodyKeyMatch, checkBodyKeyNotBlank, checkBodyKeyNotEmptyArray, checkBodyKeysExists, checkBodyKeysNotBlank } from "#utils/preCheckUtil.js";
+import apiMethodConst from '#constants/apiMethodConst.js';
+import { defineRoutes } from '#utils/defineUtil.js';
+import { checkBodyKeyMatch, checkBodyKeyNotBlank, checkBodyKeyNotEmptyArray, checkBodyKeysExists, checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
 import {
     getExistsSeasons, getSubjectForEdit, getSubjectForEditView,
     handleSubjectView, searchSubjects, updateSubjectFin,
     updateSubjectHide, updateSubjectIsShort, updateSubjectNsfw, updateSubjectSeason,
     updateSubjectSummaryMulti
-} from "#modules/anime/service/subject/subjectService.js";
-import { fetchAndCleanBangumiSubject, pullAnimeSubjects, pullCleanedBangumiSubject } from "#modules/anime/service/subject/subjectPullService.js";
-import { SUPPORTED_SUBJECT_API_PULL_UPDATE_COLUMN } from "#modules/anime/entity/subjectResultMap.js";
-import { allowLanCIDR  as allowCIDR } from "#constants/allowHostsConst.js";
-import { getNextSeason } from "#utils/dateUtil.js";
+} from '#modules/anime/service/subject/subjectService.js';
+import { fetchAndCleanBangumiSubject, pullAnimeSubjects, pullCleanedBangumiSubject } from '#modules/anime/service/subject/subjectPullService.js';
+import { SUPPORTED_SUBJECT_API_PULL_UPDATE_COLUMN } from '#modules/anime/entity/subjectResultMap.js';
+import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
+import { getNextSeason } from '#utils/dateUtil.js';
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { authManage, authPublic } from '#modules/account/utils/authPolicyUtil.js';
 
 const { GET, POST } = apiMethodConst;
-const needAuth = needAuthSingleClient.MANAGE;
+const needAuth = authManage(PERMISSION.ANIME_MANAGE);
 const needSecret = () => 'mAou5820.anime.subject';
 const SEASON_MATCHER = /[0-9]{4}-(01|04|07|10)/;
 
@@ -23,13 +24,19 @@ const SEASON_MATCHER = /[0-9]{4}-(01|04|07|10)/;
  */
 export default defineRoutes({
     basePath: '/anime/subject',
+    defaults: {
+        needAuth,
+        needSecret,
+        allowCIDR
+    },
 
     /**
-     * 获取数据库中已存在的所有番剧季度列表
+     * 获取数据库中已存在的所有番剧季度列表（node-anime 游客筛选页共用）
      */
     '/getSeasons': {
         method: GET,
-        needSecret,
+        needAuth: authPublic(),
+        allowCIDR: undefined,
         callback: () => getExistsSeasons()
     },
 
@@ -39,9 +46,6 @@ export default defineRoutes({
      */
     '/searchSubjects': {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeysExists(req, ['name', 'season'])
             && __isNotBlank(req.body.season)
             && checkBodyKeyMatch(req, 'season', [SEASON_MATCHER]),
@@ -57,9 +61,6 @@ export default defineRoutes({
      */
     '/getSubjectForRenew': {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeyNotBlank(req, 'id'),
         callback: req => {
             const { id, season } = req.body;
@@ -73,9 +74,6 @@ export default defineRoutes({
      */
     '/getSubjectDetail': {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeyNotBlank(req, 'subjectId'),
         callback: req => {
             const { subjectId } = req.body;
@@ -89,9 +87,6 @@ export default defineRoutes({
      */
     '/fetchBangumi': {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeyNotBlank(req, 'bangumiId'),
         callback: async req => {
             const bangumiId = req.body.bangumiId;
@@ -110,9 +105,6 @@ export default defineRoutes({
      */
     '/pullAndUpdateSubject': {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeyNotBlank(req, 'bangumiId') && checkBodyKeyNotEmptyArray(req, 'updateProperties'),
         callback: req => {
             const { bangumiId, updateProperties = [] } = req.body;
@@ -128,9 +120,6 @@ export default defineRoutes({
      */
     '/update.season': {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeyNotBlank(req, 'id') && checkBodyKeyMatch(req, 'season', [/[0-9]{4}-(01|04|07|10)/]),
         callback: req => {
             const { id, season } = req.body;
@@ -144,9 +133,6 @@ export default defineRoutes({
      */
     '/update.hide': {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeysNotBlank(req, ['id', 'hide']),
         callback: req => {
             const { id, hide } = req.body;
@@ -160,9 +146,6 @@ export default defineRoutes({
      */
     '/update.short': {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeyNotBlank(req, 'id') && checkBodyKeyMatch(req, 'short', [/[01]/]),
         callback: req => {
             const { id, short } = req.body;
@@ -176,9 +159,6 @@ export default defineRoutes({
      */
     '/update.fin': {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeyNotBlank(req, 'id') && checkBodyKeyMatch(req, 'fin', [/[01]/]),
         callback: req => {
             const { id, fin } = req.body;
@@ -192,9 +172,6 @@ export default defineRoutes({
      */
     '/update.nsfw': {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeyNotBlank(req, 'id') && checkBodyKeyMatch(req, 'nsfw', [/[01]/]),
         callback: req => {
             const { id, nsfw } = req.body;
@@ -208,9 +185,6 @@ export default defineRoutes({
      */
     '/update.summaryMulti': {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeyNotBlank(req, 'id') && checkBodyKeysExists(req, ['summaryMulti']),
         callback: req => {
             const { id, summaryMulti } = req.body;
@@ -224,9 +198,6 @@ export default defineRoutes({
      */
     "/pullSubjects": {
         method: POST,
-        needAuth,
-        needSecret,
-        allowCIDR,
         preCheck: req => checkBodyKeysExists(req, ['updateProperties'])
             && checkBodyKeyMatch(req, 'forceUpdate', [/^[01]$/])
             && checkBodyKeyMatch(req, 'insertSubscribe', [/^[01]$/])

@@ -11,29 +11,39 @@ import {
     updatePlaylistVideoSort, updatePlaylistVideoSortBatch
 } from '#modules/media/service/mediaPlaylistService.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
-import { NEED_AUTH_CLIENT, needAuthSingleClient } from '#common/constants/authorizationConst.js';
-import { ensureVideoAccess, isInsideRequest, managementSupporter, needAuthWhenInside } from '#modules/media/supporter/mediaCheckSupporter.js';
+import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { authManage } from '#modules/account/utils/authPolicyUtil.js';
+import {
+    ensureVideoAccess,
+    insideConditionalPermission,
+    isInsideRequest,
+    managementSupporter
+} from '#modules/media/supporter/mediaCheckSupporter.js';
 
 const { POST } = apiMethodConst;
-const needAuth = needAuthSingleClient.MANAGE;
-const needInsideAuth = needAuthWhenInside([NEED_AUTH_CLIENT.MANAGE]);
+const needManagePlaylistAuth = authManage(PERMISSION.MEDIA_MANAGE, {
+    conditionalPermissions: [insideConditionalPermission]
+});
 const { checkInsideSecret } = managementSupporter;
 
 /**
  * 媒体后台播单管理路由模块 (`/media/manage/playlist/*`)
  */
 export default defineRoutes({
-    basePath: "/media/manage/playlist",
+    basePath: '/media/manage/playlist',
+    defaults: {
+        allowCIDR,
+        ignoreSecret: true,
+        needAuth: needManagePlaylistAuth
+    },
 
     /**
      * 根据视频 ID 查询所属播单列表
      * 请求体参数：{ videoId: number }
      */
-    "/getByVideo": {
+    '/getByVideo': {
         method: POST,
-        ignoreSecret: true,
-        needAuth: needInsideAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotBlank(req, 'videoId'),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -46,11 +56,8 @@ export default defineRoutes({
      * 分页多条件检索播单列表
      * 请求体参数：{ categoryId?: number, title?: string, pageNum?: number, pageSize?: number }
      */
-    "/getSearch": {
+    '/getSearch': {
         method: POST,
-        ignoreSecret: true,
-        needAuth: needInsideAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => searchPlaylist(req.body, isInsideRequest(req))
     },
@@ -59,11 +66,8 @@ export default defineRoutes({
      * 创建播单
      * 请求体参数：{ categoryId: number, title: string }
      */
-    "/create": {
+    '/create': {
         method: POST,
-        ignoreSecret: true,
-        needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeysNotBlank(req, ['categoryId', 'title']),
         callback: async (/** @type {ApiRequest} */ req) => createPlaylist(req.body.categoryId, req.body.title)
@@ -73,11 +77,8 @@ export default defineRoutes({
      * 修改播单标题
      * 请求体参数：{ id: number, title: string }
      */
-    "/updateTitle": {
+    '/updateTitle': {
         method: POST,
-        ignoreSecret: true,
-        needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeysNotBlank(req, ['id', 'title']),
         callback: async (/** @type {ApiRequest} */ req) => updatePlaylistTitle(req.body.id, req.body.title)
@@ -87,11 +88,8 @@ export default defineRoutes({
      * 删除播单
      * 请求体参数：{ id: number }
      */
-    "/remove": {
+    '/remove': {
         method: POST,
-        ignoreSecret: true,
-        needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotBlank(req, 'id'),
         callback: async (/** @type {ApiRequest} */ req) => removePlaylist(req.body.id)
@@ -101,11 +99,8 @@ export default defineRoutes({
      * 获取指定播单关联的视频列表
      * 请求体参数：{ id: number }
      */
-    "/videos": {
+    '/videos': {
         method: POST,
-        ignoreSecret: true,
-        needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotBlank(req, 'id'),
         callback: async (/** @type {ApiRequest} */ req) => getPlaylistById(req.body.id)
@@ -115,11 +110,8 @@ export default defineRoutes({
      * 向播单添加视频
      * 请求体参数：{ id: number, videoId: number, sort?: number }
      */
-    "/addVideo": {
+    '/addVideo': {
         method: POST,
-        ignoreSecret: true,
-        needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeysNotBlank(req, ['id', 'videoId']),
         callback: async (/** @type {ApiRequest} */ req) => addPlaylistVideo(req.body.id, req.body.videoId, req.body.sort)
@@ -129,11 +121,8 @@ export default defineRoutes({
      * 批量向播单添加视频
      * 请求体参数：{ arr: Array<{ id: number, videoId: number, sort?: number }> }
      */
-    "/addVideoBatch": {
+    '/addVideoBatch': {
         method: POST,
-        ignoreSecret: true,
-        needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotEmptyArray(req, 'arr'),
         callback: async (/** @type {ApiRequest} */ req) => addPlaylistVideoBatch(req.body.arr)
@@ -143,11 +132,8 @@ export default defineRoutes({
      * 修改播单内视频排序权重
      * 请求体参数：{ id: number, videoId: number, sort: number }
      */
-    "/updateVideoSort": {
+    '/updateVideoSort': {
         method: POST,
-        ignoreSecret: true,
-        needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeysNotBlank(req, ['id', 'videoId', 'sort']),
         callback: async (/** @type {ApiRequest} */ req) => updatePlaylistVideoSort(req.body.id, req.body.videoId, req.body.sort)
@@ -157,13 +143,10 @@ export default defineRoutes({
      * 批量修改播单关联视频的排序权重
      * 请求体参数：{ arr: Array<{ id: number, sort: number }> }
      */
-    "/updateVideoSortBatch": {
+    '/updateVideoSortBatch': {
         method: POST,
-        ignoreSecret: true,
-        needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
-            && checkBodyKeyNotEmptyArray(req, "arr"),
+            && checkBodyKeyNotEmptyArray(req, 'arr'),
         callback: async (/** @type {ApiRequest} */ req) => updatePlaylistVideoSortBatch(req.body.arr)
     },
 
@@ -171,11 +154,8 @@ export default defineRoutes({
      * 从播单中移除单个视频
      * 请求体参数：{ id: number, videoId: number }
      */
-    "/removeVideo": {
+    '/removeVideo': {
         method: POST,
-        ignoreSecret: true,
-        needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeysNotBlank(req, ['id', 'videoId']),
         callback: async (/** @type {ApiRequest} */ req) => removePlaylistVideo(req.body.id, req.body.videoId)
@@ -185,11 +165,8 @@ export default defineRoutes({
      * 从播单中批量移除多个视频
      * 请求体参数：{ id: number, videos: number[] }
      */
-    "/removeVideoBatch": {
+    '/removeVideoBatch': {
         method: POST,
-        ignoreSecret: true,
-        needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotBlank(req, 'id') && checkBodyKeyNotEmptyArray(req, 'videos'),
         callback: async (/** @type {ApiRequest} */ req) => removePlaylistVideos(req.body.id, req.body.videos)

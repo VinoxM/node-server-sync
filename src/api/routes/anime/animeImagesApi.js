@@ -1,6 +1,7 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { getActorImage, getSubjectCharacterImage, getSubjectCover } from '#modules/anime/service/bangumi/bangumiImagesService.js';
+import { authPublic } from '#modules/account/utils/authPolicyUtil.js';
 
 const { GET } = apiMethodConst;
 
@@ -9,15 +10,18 @@ const { GET } = apiMethodConst;
  */
 export default defineRoutes({
     basePath: '/anime/images',
+    defaults: {
+        ignoreSecret: true,
+        needAuth: authPublic()
+    },
 
     /**
      * 声优头像图片静态代理接口
      * 路由正则匹配：`/anime/images/actor/:actorId`
      */
-    "/actor/(\\d+)$": {
+    '/actor/(\\d+)$': {
         pathRegex: true,
         method: GET,
-        ignoreSecret: true,
         callback: async (/** @type {ApiRequest} */ req, /** @type {ApiResponse} */ res) => {
             const actorId = req.params[0];
             if (__isBlank(actorId)) {
@@ -31,10 +35,9 @@ export default defineRoutes({
      * 番剧封面图片静态代理接口
      * 路由正则匹配：`/anime/images/subject/:subjectId/cover`
      */
-    "/subject/(\\d+)/cover$": {
+    '/subject/(\\d+)/cover$': {
         pathRegex: true,
         method: GET,
-        ignoreSecret: true,
         callback: async (/** @type {ApiRequest} */ req, /** @type {ApiResponse} */ res) => {
             const subjectId = req.params[0];
             if (__isBlank(subjectId)) {
@@ -48,10 +51,9 @@ export default defineRoutes({
      * 番剧角色立绘图片静态代理接口
      * 路由正则匹配：`/anime/images/subject/:subjectId/character/:characterId`
      */
-    "/subject/(\\d+)/character/(\\d+)$": {
+    '/subject/(\\d+)/character/(\\d+)$': {
         pathRegex: true,
         method: GET,
-        ignoreSecret: true,
         callback: async (/** @type {ApiRequest} */ req, /** @type {ApiResponse} */ res) => {
             const subjectId = req.params[0];
             const characterId = req.params[1];

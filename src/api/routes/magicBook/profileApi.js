@@ -1,11 +1,12 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
-import { needAuthSingleClient } from '#common/constants/authorizationConst.js';
+import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
+import { authAuthenticated } from '#modules/account/utils/authPolicyUtil.js';
 import { createProfile, deleteProfile, listProfiles, renameProfile } from '#modules/magicBook/service/syncProfileService.js';
 
 const { POST } = apiMethodConst;
-const needAuth = needAuthSingleClient.MAGIC_BOOK;
+const needAuth = authAuthenticated([NEED_AUTH_CLIENT.MAGIC_BOOK]);
 const needSecret = () => 'mAou5820.magic-book';
 
 /**
@@ -13,6 +14,10 @@ const needSecret = () => 'mAou5820.magic-book';
  */
 export default defineRoutes({
     basePath: '/magic-book/profile',
+    defaults: {
+        needAuth,
+        needSecret
+    },
 
     /**
      * 获取当前用户的档案元数据列表
@@ -20,8 +25,6 @@ export default defineRoutes({
      */
     '/list': {
         method: POST,
-        needAuth,
-        needSecret,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             return listProfiles(uid);
@@ -34,8 +37,6 @@ export default defineRoutes({
      */
     '/create': {
         method: POST,
-        needAuth,
-        needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['profile_id', 'label']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
@@ -49,8 +50,6 @@ export default defineRoutes({
      */
     '/rename': {
         method: POST,
-        needAuth,
-        needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['profile_id', 'label']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
@@ -64,8 +63,6 @@ export default defineRoutes({
      */
     '/delete': {
         method: POST,
-        needAuth,
-        needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['profile_id']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;

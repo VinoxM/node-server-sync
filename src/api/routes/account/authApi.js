@@ -8,6 +8,7 @@ import { decryptionBodyKeys } from '#utils/preHandleUtil.js';
 import { getRequestDeviceId, getRequestRealIp, getRequestTokenHash } from '#utils/requestUtil.js';
 import { PERMISSION } from '#modules/account/constants/permissionConst.js';
 import { USER_ROLE } from '#modules/account/constants/roleConst.js';
+import { authAuthenticated, authManage, authPublic } from '#modules/account/utils/authPolicyUtil.js';
 import {
     createAccountByAdmin,
     deleteUserByAdmin,
@@ -49,24 +50,11 @@ const AVATAR_UPLOAD_BODY_LIMIT = 512 * 1024;
 /** 获取鉴权模块通信秘钥 */
 const needSecret = () => 'mAou5820.authorization';
 
-const needAccountAuth = Object.freeze({
-    clients: Object.freeze([NEED_AUTH_CLIENT.ACCOUNT])
-});
-
-const needUserReadAuth = Object.freeze({
-    clients: Object.freeze([NEED_AUTH_CLIENT.MANAGE]),
-    permissions: Object.freeze([PERMISSION.USER_READ])
-});
-
-const needUserManageAuth = Object.freeze({
-    clients: Object.freeze([NEED_AUTH_CLIENT.MANAGE]),
-    permissions: Object.freeze([PERMISSION.USER_MANAGE])
-});
-
-const needAdminUserManageAuth = Object.freeze({
-    clients: Object.freeze([NEED_AUTH_CLIENT.MANAGE]),
-    roles: Object.freeze([USER_ROLE.ADMIN]),
-    permissions: Object.freeze([PERMISSION.USER_MANAGE])
+const needAccountAuth = authAuthenticated([NEED_AUTH_CLIENT.ACCOUNT]);
+const needUserReadAuth = authManage(PERMISSION.USER_READ);
+const needUserManageAuth = authManage(PERMISSION.USER_MANAGE);
+const needAdminUserManageAuth = authManage(PERMISSION.USER_MANAGE, {
+    roles: [USER_ROLE.ADMIN]
 });
 
 /**
@@ -74,6 +62,9 @@ const needAdminUserManageAuth = Object.freeze({
  */
 export default defineRoutes({
     basePath: "/auth",
+    defaults: {
+        needSecret
+    },
 
     /**
      * 管理员创建新用户接口（仅限内网 client-manage 的 admin 管理员调用，服务端生成一次性随机初始密码）
@@ -83,7 +74,6 @@ export default defineRoutes({
     "/register": {
         method: POST,
         allowCIDR,
-        needSecret,
         needAuth: needAdminUserManageAuth,
         ignoreReturnPrint: true,
         preCheck: req => checkBodyKeysNotBlank(req, ['uname']),
@@ -98,7 +88,6 @@ export default defineRoutes({
      */
     '/resetPassword': {
         method: POST,
-        needSecret,
         needAuth: needAccountAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['password', 'newPassword']),
         preHandle: req => decryptionBodyKeys(req, ['password', 'newPassword']),
@@ -125,7 +114,7 @@ export default defineRoutes({
      */
     '/login': {
         method: POST,
-        needSecret,
+        needAuth: authPublic(),
         preCheck: req => checkBodyKeysNotBlank(req, ['uname', 'password']),
         preHandle: req => decryptionBodyKeys(req, ['password']),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -146,7 +135,6 @@ export default defineRoutes({
      */
     '/logout': {
         method: POST,
-        needSecret,
         needAuth: true,
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
@@ -166,7 +154,6 @@ export default defineRoutes({
      */
     '/checkAuth': {
         method: POST,
-        needSecret,
         needAuth: true,
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
@@ -198,7 +185,6 @@ export default defineRoutes({
      */
     '/account/profile': {
         method: POST,
-        needSecret,
         needAuth: needAccountAuth,
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
@@ -214,7 +200,6 @@ export default defineRoutes({
      */
     '/account/avatar': {
         method: POST,
-        needSecret,
         needAuth: needAccountAuth,
         acceptType: TYPE_MULTIPART,
         bodyLimit: AVATAR_UPLOAD_BODY_LIMIT,
@@ -230,7 +215,6 @@ export default defineRoutes({
      */
     '/account/avatar/delete': {
         method: POST,
-        needSecret,
         needAuth: needAccountAuth,
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
@@ -246,6 +230,7 @@ export default defineRoutes({
         pathRegex: true,
         method: GET,
         ignoreSecret: true,
+        needAuth: authPublic(),
         ignoreReturnPrint: true,
         callback: async (/** @type {ApiRequest} */ req, /** @type {ApiResponse} */ res) => {
             const targetUid = req.params?.[0];
@@ -261,7 +246,6 @@ export default defineRoutes({
      */
     '/myAccess': {
         method: POST,
-        needSecret,
         needAuth: true,
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
@@ -274,7 +258,6 @@ export default defineRoutes({
      */
     '/sessions/list': {
         method: POST,
-        needSecret,
         needAuth: needAccountAuth,
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
@@ -289,7 +272,6 @@ export default defineRoutes({
      */
     '/sessions/revoke': {
         method: POST,
-        needSecret,
         needAuth: needAccountAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['sessionId']),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -306,7 +288,6 @@ export default defineRoutes({
      */
     '/sessions/revokeClient': {
         method: POST,
-        needSecret,
         needAuth: needAccountAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['clientId']),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -327,7 +308,6 @@ export default defineRoutes({
      */
     '/sessions/revokeOthers': {
         method: POST,
-        needSecret,
         needAuth: needAccountAuth,
         callback: async (/** @type {ApiRequest} */ req) => {
             const userInfo = req.userInfo || await decodeAuthorization(req);
@@ -344,7 +324,6 @@ export default defineRoutes({
      */
     '/devices/rename': {
         method: POST,
-        needSecret,
         needAuth: needAccountAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['clientId', 'deviceId']),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -363,7 +342,6 @@ export default defineRoutes({
      */
     '/devices/remove': {
         method: POST,
-        needSecret,
         needAuth: needAccountAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['clientId', 'deviceId']),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -381,7 +359,6 @@ export default defineRoutes({
     '/admin/rbacMeta': {
         method: POST,
         allowCIDR,
-        needSecret,
         needAuth: needUserReadAuth,
         callback: () => getRbacMeta()
     },
@@ -392,7 +369,6 @@ export default defineRoutes({
     '/admin/listUsers': {
         method: POST,
         allowCIDR,
-        needSecret,
         needAuth: needUserReadAuth,
         callback: () => listUsersWithRoles()
     },
@@ -404,7 +380,6 @@ export default defineRoutes({
     '/admin/updateUserRoles': {
         method: POST,
         allowCIDR,
-        needSecret,
         needAuth: needUserManageAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['uid']) && checkBodyKeyNotEmptyArray(req, 'roles'),
         callback: (/** @type {ApiRequest} */ req) => updateUserRoles(req.body.uid, req.body.roles)
@@ -418,7 +393,6 @@ export default defineRoutes({
     '/admin/resetUserPassword': {
         method: POST,
         allowCIDR,
-        needSecret,
         needAuth: needAdminUserManageAuth,
         ignoreReturnPrint: true,
         preCheck: req => checkBodyKeysNotBlank(req, ['uid']),
@@ -435,7 +409,6 @@ export default defineRoutes({
     '/admin/setUserStatus': {
         method: POST,
         allowCIDR,
-        needSecret,
         needAuth: needAdminUserManageAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['uid', 'status']),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -451,7 +424,6 @@ export default defineRoutes({
     '/admin/renameUser': {
         method: POST,
         allowCIDR,
-        needSecret,
         needAuth: needAdminUserManageAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['uid', 'newUname']),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -467,7 +439,6 @@ export default defineRoutes({
     '/admin/deleteUser': {
         method: POST,
         allowCIDR,
-        needSecret,
         needAuth: needAdminUserManageAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['uid', 'confirmUname']),
         callback: async (/** @type {ApiRequest} */ req) => {

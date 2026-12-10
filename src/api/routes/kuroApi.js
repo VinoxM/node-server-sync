@@ -3,17 +3,22 @@ import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeyNotBlank, checkBodyKeysNotBlank, checkBodyKeysExists } from '#utils/preCheckUtil.js';
 import { kuroGameSign, kuroTokenLogin, kuroLogout, kuroGameSignAll, kuroSignGameUpdate, kuroSDKLogin } from '#modules/kuro/service/kuroService.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
+import { authService } from '#modules/account/utils/authPolicyUtil.js';
 
 const { POST } = apiMethodConst;
 
 /** 获取库洛游戏路由通信秘钥 */
-const needSecret = () => "mAou5820.kuro";
+const needSecret = () => 'mAou5820.kuro';
 
 /**
  * 库洛游戏 (Kuro Game) 社区与自动签到路由模块 (`/kuro/*`)
  */
 export default defineRoutes({
-    basePath: "/kuro",
+    basePath: '/kuro',
+    defaults: {
+        needSecret,
+        needAuth: authService('kuro-tool')
+    },
 
     /**
      * 手机短信验证码 SDK 登录
@@ -21,7 +26,6 @@ export default defineRoutes({
      */
     '/sdkLogin': {
         method: POST,
-        needSecret,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['code', 'uid', 'mobile']),
         callback: (/** @type {ApiRequest} */ req) => {
             return kuroSDKLogin(req.body);
@@ -34,7 +38,6 @@ export default defineRoutes({
      */
     '/tokenLogin': {
         method: POST,
-        needSecret,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'token'),
         callback: (/** @type {ApiRequest} */ req) => {
             return kuroTokenLogin(req.body.token, req.body.signGames);
@@ -47,7 +50,6 @@ export default defineRoutes({
      */
     '/logout': {
         method: POST,
-        needSecret,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'uid'),
         callback: (/** @type {ApiRequest} */ req) => {
             return kuroLogout(req.body.uid);
@@ -60,7 +62,6 @@ export default defineRoutes({
      */
     '/updateSignGame': {
         method: POST,
-        needSecret,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'uid') && checkBodyKeysExists(req, ['signGames']),
         callback: (/** @type {ApiRequest} */ req) => {
             return kuroSignGameUpdate(req.body.uid, req.body.signGames);
@@ -74,7 +75,6 @@ export default defineRoutes({
     '/gameSign': {
         method: POST,
         allowCIDR,
-        needSecret,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['uid', 'gameId']),
         callback: (/** @type {ApiRequest} */ req) => {
             return kuroGameSign(req.body.uid, null, req.body.gameId);
@@ -87,7 +87,6 @@ export default defineRoutes({
     '/gameSignAll': {
         method: POST,
         allowCIDR,
-        needSecret,
         callback: () => {
             return kuroGameSignAll();
         }

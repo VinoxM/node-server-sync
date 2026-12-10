@@ -3,17 +3,23 @@ import apiMethodConst from "#constants/apiMethodConst.js";
 import { checkBodyKeysNotBlank } from "#utils/preCheckUtil.js";
 import * as qbitService from '#modules/download/qbitorrentService.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
+import { authService } from '#modules/account/utils/authPolicyUtil.js';
 
 const { POST } = apiMethodConst;
 
 /** 获取下载管理模块通信秘钥 */
-const needSecret = () => "mAou5820.download";
+const needSecret = () => 'mAou5820.download';
 
 /**
  * qBittorrent 下载管理路由模块 (`/download/*`)
  */
 export default defineRoutes({
-    basePath: "/download",
+    basePath: '/download',
+    defaults: {
+        allowCIDR,
+        needSecret,
+        needAuth: authService('qbit-bridge')
+    },
 
     /**
      * 添加种子/磁力链接下载任务
@@ -21,8 +27,6 @@ export default defineRoutes({
      */
     "/qbit/addTorrent": {
         method: POST,
-        needSecret,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['torrent']),
         callback: (/** @type {ApiRequest} */ req) => {
             return qbitService.addTorrent(req.body.torrent);
@@ -35,8 +39,6 @@ export default defineRoutes({
      */
     "/qbit/torrentInfo": {
         method: POST,
-        needSecret,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => {
             try {
                 checkBodyKeysNotBlank(req, ['uuid']);
@@ -55,8 +57,6 @@ export default defineRoutes({
      */
     "/qbit/torrentFiles": {
         method: POST,
-        needSecret,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['hash']),
         callback: (/** @type {ApiRequest} */ req) => {
             return qbitService.torrentFiles(req.body.hash);
@@ -69,8 +69,6 @@ export default defineRoutes({
      */
     "/qbit/delTorrent": {
         method: POST,
-        needSecret,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['hash']),
         callback: (/** @type {ApiRequest} */ req) => {
             return qbitService.deleteTorrent(req.body.hash, true);

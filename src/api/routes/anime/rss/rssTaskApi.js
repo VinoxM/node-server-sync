@@ -1,33 +1,47 @@
-import { allowLanCIDR as allowCIDR } from "#constants/allowHostsConst.js";
-import apiMethodConst from "#constants/apiMethodConst.js";
-import { checkBodyKeyNotBlank, checkBodyKeyNotEmptyArray, checkBodyKeysNotBlank } from "#utils/preCheckUtil.js";
+import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
+import apiMethodConst from '#constants/apiMethodConst.js';
+import { checkBodyKeyNotBlank, checkBodyKeyNotEmptyArray, checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
 import {
     completeTask, deleteTask,
     pauseTask, queryTaskTorrentInfo,
     resumeTask, addRssTaskFromWebhook,
     deleteTaskBatch, notifyTorrentComplete
-} from "#modules/anime/service/rss/rssTaskService.js";
-import { NEED_AUTH_CLIENT, needAuthSingleClient } from "#constants/authorizationConst.js";
-import { defineRoutes } from "#utils/defineUtil.js";
+} from '#modules/anime/service/rss/rssTaskService.js';
+import { NEED_AUTH_CLIENT } from '#constants/authorizationConst.js';
+import { defineRoutes } from '#utils/defineUtil.js';
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { authAuthenticated, authManage, authService } from '#modules/account/utils/authPolicyUtil.js';
 
 const { POST } = apiMethodConst;
-const needSecret = () => "mAou5820.anime.rssTask";
+const needSecret = () => 'mAou5820.anime.rssTask';
+
+const needTaskInfoAuth = authAuthenticated([NEED_AUTH_CLIENT.MANAGE, NEED_AUTH_CLIENT.ANIME], {
+    conditionalPermissions: [
+        {
+            when: ({ actor }) => actor.clientId === NEED_AUTH_CLIENT.MANAGE,
+            permissions: [PERMISSION.ANIME_MANAGE]
+        }
+    ]
+});
 
 /**
  * RSS 种子下载任务与 qBittorrent 调度管理路由模块 (`/anime/rss/task/*`)
  */
 export default defineRoutes({
-    basePath: "/anime/rss/task",
+    basePath: '/anime/rss/task',
+    defaults: {
+        allowCIDR,
+        needSecret,
+        needAuth: authManage(PERMISSION.ANIME_MANAGE)
+    },
 
     /**
      * 响应 Webhook 或手动添加一条 RSS 种子下载任务到 qBittorrent
      * 请求体参数：{ rssSubsId: number, rssResultId: number }
      */
-    "/addTask": {
+    '/addTask': {
         method: POST,
-        needAuth: needAuthSingleClient.ANIME,
-        allowCIDR,
-        needSecret,
+        needAuth: authAuthenticated([NEED_AUTH_CLIENT.ANIME]),
         preCheck: req => checkBodyKeysNotBlank(req, ['rssSubsId', 'rssResultId']),
         callback: req => addRssTaskFromWebhook(req.body.rssSubsId, req.body.rssResultId)
     },
@@ -36,23 +50,20 @@ export default defineRoutes({
      * 轻量异步唤醒：接收 qBittorrent 下载完成通知，CAS 抢占后入队立即返回
      * 请求体参数：{ hash: string }
      */
-    "/notifyComplete": {
+    '/notifyComplete': {
         method: POST,
-        allowCIDR,
-        needSecret,
+        needAuth: authService('anime-downloader'),
         preCheck: req => checkBodyKeyNotBlank(req, 'hash'),
         callback: req => notifyTorrentComplete(req.body.hash)
     },
 
     /**
-     * 批量查询种子在 qBittorrent 中的下载进度与实时状态
+     * 批量查询种子在 qBittorrent 中的下载进度与实时状态（双端共享：MANAGE 端需 ANIME_MANAGE，ANIME 端普通用户可读）
      * 请求体参数：{ taskIds: number[] }
      */
-    "/taskInfo": {
+    '/taskInfo': {
         method: POST,
-        needAuth: { clients: [NEED_AUTH_CLIENT.MANAGE, NEED_AUTH_CLIENT.ANIME] },
-        allowCIDR,
-        needSecret,
+        needAuth: needTaskInfoAuth,
         preCheck: req => checkBodyKeyNotEmptyArray(req, 'taskIds'),
         callback: req => queryTaskTorrentInfo(req.body.taskIds)
     },
@@ -61,11 +72,8 @@ export default defineRoutes({
      * 删除种子任务（清理 qBittorrent 任务及标签并删除记录）
      * 请求体参数：{ taskId: number }
      */
-    "/deleteTask": {
+    '/deleteTask': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
         preCheck: req => checkBodyKeyNotBlank(req, 'taskId'),
         callback: req => deleteTask(req.body.taskId)
     },
@@ -74,11 +82,8 @@ export default defineRoutes({
      * 批量删除种子任务（清理 qBittorrent 任务及标签并删除记录）
      * 请求体参数：{ taskIds: Array<number> }
      */
-    "/deleteTaskBatch": {
+    '/deleteTaskBatch': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
         preCheck: req => checkBodyKeyNotEmptyArray(req, 'taskIds'),
         callback: req => deleteTaskBatch(req.body.taskIds)
     },
@@ -87,11 +92,8 @@ export default defineRoutes({
      * 暂停指定的下载任务
      * 请求体参数：{ taskId: number }
      */
-    "/pauseTask": {
+    '/pauseTask': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
         preCheck: req => checkBodyKeyNotBlank(req, 'taskId'),
         callback: req => pauseTask(req.body.taskId)
     },
@@ -100,11 +102,8 @@ export default defineRoutes({
      * 恢复指定的下载任务
      * 请求体参数：{ taskId: number }
      */
-    "/resumeTask": {
+    '/resumeTask': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
         preCheck: req => checkBodyKeyNotBlank(req, 'taskId'),
         callback: req => resumeTask(req.body.taskId)
     },
@@ -113,11 +112,8 @@ export default defineRoutes({
      * 手动将部分完成的任务标记为全部完成并清理种子
      * 请求体参数：{ taskId: number }
      */
-    "/completeTask": {
+    '/completeTask': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
         preCheck: req => checkBodyKeyNotBlank(req, 'taskId'),
         callback: req => completeTask(req.body.taskId)
     }

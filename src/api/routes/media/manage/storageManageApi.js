@@ -11,27 +11,31 @@ import { getTaskInfoAndDownloadStatus, removeTask } from '#modules/media/service
 import videosRep from '#modules/media/repository/videosRep.js';
 import videoMinioRep from '#modules/media/repository/videoMinioRep.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
-import { needAuthSingleClient } from '#common/constants/authorizationConst.js';
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { authManage } from '#modules/account/utils/authPolicyUtil.js';
 import { managementSupporter } from '#modules/media/supporter/mediaCheckSupporter.js';
 
 const { POST } = apiMethodConst;
-const needAuth = needAuthSingleClient.MANAGE;
+const needAuth = authManage(PERMISSION.MEDIA_MANAGE);
 const { needSecret } = managementSupporter;
 
 /**
  * 媒体后台对象存储 MinIO 管理路由模块 (`/media/manage/storage/*`)
  */
 export default defineRoutes({
-    basePath: "/media/manage/storage",
+    basePath: '/media/manage/storage',
+    defaults: {
+        allowCIDR,
+        needSecret
+    },
 
     /**
      * 查询指定视频关联的全部 MinIO 资源及任务详情
      * 请求体参数：{ videoId: number }
+     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.MEDIA_MANAGE)
      */
-    "/getInfo": {
+    '/getInfo': {
         method: POST,
-        needSecret,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'videoId'),
         callback: (/** @type {ApiRequest} */ req) => searchMinio(req.body['videoId'])
     },
@@ -40,11 +44,9 @@ export default defineRoutes({
      * 手动创建单条 MinIO 存储任务并上传
      * 请求体参数：MediaMinioCreateOptions
      */
-    "/create": {
+    '/create': {
         method: POST,
-        needSecret,
         needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['videoId', 'type', 'uri']),
         callback: (/** @type {ApiRequest} */ req) => createMinioManually(req.body)
     },
@@ -53,11 +55,9 @@ export default defineRoutes({
      * 更新失败 MinIO 任务的源 URI
      * 请求体参数：{ id: number, uri: string }
      */
-    "/updateOriginUri": {
+    '/updateOriginUri': {
         method: POST,
-        needSecret,
         needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['id', 'uri']),
         callback: (/** @type {ApiRequest} */ req) => updateMinioOriginUri(req.body['id'], req.body['uri'])
     },
@@ -66,11 +66,9 @@ export default defineRoutes({
      * 删除指定 MinIO 存储资源
      * 请求体参数：{ id: number }
      */
-    "/delete": {
+    '/delete': {
         method: POST,
-        needSecret,
         needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'id'),
         callback: (/** @type {ApiRequest} */ req) => deleteVideoMinio(req.body['id'])
     },
@@ -79,11 +77,9 @@ export default defineRoutes({
      * 重试执行失败的 MinIO 资源抓取或上传
      * 请求体参数：{ id: number }
      */
-    "/retryIngest": {
+    '/retryIngest': {
         method: POST,
-        needSecret,
         needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'id'),
         callback: (/** @type {ApiRequest} */ req) => retryMinio(req.body['id'])
     },
@@ -92,11 +88,9 @@ export default defineRoutes({
      * 修改 MinIO 资源标题或排序权重
      * 请求体参数：{ id: number, title?: string, sort?: number }
      */
-    "/updateTitleOrSort": {
+    '/updateTitleOrSort': {
         method: POST,
-        needSecret,
         needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'id'),
         callback: (/** @type {ApiRequest} */ req) => updateMinioTitleAndSort(req.body)
     },
@@ -104,13 +98,12 @@ export default defineRoutes({
     /**
      * 复合轮询多任务与视频 MinIO 资源实时状态
      * 请求体参数：{ videoId: number, taskIds?: number[], sourceIds?: number[] }
+     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.MEDIA_MANAGE)
      */
-    "/multiStatus": {
+    '/multiStatus': {
         method: POST,
-        needSecret,
         ignoreAccessPrint: true,
         ignoreReturnPrint: true,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => {
             checkBodyKeyNotBlank(req, 'videoId');
             try {
@@ -135,11 +128,9 @@ export default defineRoutes({
      * 移除指定的 Aria2 离线下载任务
      * 请求体参数：{ taskId: number }
      */
-    "/deleteTask": {
+    '/deleteTask': {
         method: POST,
-        needSecret,
         needAuth,
-        allowCIDR,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'taskId'),
         callback: (/** @type {ApiRequest} */ req) => removeTask(req.body['taskId'])
     }

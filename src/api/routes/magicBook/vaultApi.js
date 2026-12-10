@@ -1,11 +1,12 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
-import { needAuthSingleClient } from '#common/constants/authorizationConst.js';
+import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
+import { authAuthenticated } from '#modules/account/utils/authPolicyUtil.js';
 import vaultService from '#modules/magicBook/service/vaultService.js';
 
 const { GET, POST, PUT } = apiMethodConst;
-const needAuth = needAuthSingleClient.MAGIC_BOOK;
+const needAuth = authAuthenticated([NEED_AUTH_CLIENT.MAGIC_BOOK]);
 const needSecret = () => 'mAou5820.magic-book';
 
 const extractDeviceId = (req) => {
@@ -17,6 +18,10 @@ const extractDeviceId = (req) => {
  */
 export default defineRoutes({
     basePath: '/magic-book/vault',
+    defaults: {
+        needAuth,
+        needSecret
+    },
 
     /**
      * 自愈状态机探测入口
@@ -24,8 +29,6 @@ export default defineRoutes({
      */
     '/status': {
         method: POST,
-        needAuth,
-        needSecret,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             return vaultService.getVaultStatus(uid);
@@ -37,8 +40,6 @@ export default defineRoutes({
      */
     '/envelope': {
         method: GET,
-        needAuth,
-        needSecret,
         ignoreReturnPrint: true,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
@@ -53,8 +54,6 @@ export default defineRoutes({
     '/envelope/update': {
         method: PUT,
         path: '/envelope',
-        needAuth,
-        needSecret,
         ignoreReturnPrint: true,
         preCheck: req => checkBodyKeysNotBlank(req, ['key_id', 'wrapped_dek']),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -70,8 +69,6 @@ export default defineRoutes({
      */
     '/envelope/rotate': {
         method: POST,
-        needAuth,
-        needSecret,
         ignoreReturnPrint: true,
         preCheck: req => checkBodyKeysNotBlank(req, ['old_key_id', 'new_key_id', 'new_wrapped_dek']),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -87,8 +84,6 @@ export default defineRoutes({
      */
     '/reset': {
         method: POST,
-        needAuth,
-        needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['confirm']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
@@ -103,8 +98,6 @@ export default defineRoutes({
      */
     '/snapshot': {
         method: POST,
-        needAuth,
-        needSecret,
         ignoreReturnPrint: true,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
@@ -118,8 +111,6 @@ export default defineRoutes({
      */
     '/import': {
         method: POST,
-        needAuth,
-        needSecret,
         ignoreReturnPrint: true,
         preCheck: req => checkBodyKeysNotBlank(req, ['device_id']),
         callback: async (/** @type {ApiRequest} */ req) => {

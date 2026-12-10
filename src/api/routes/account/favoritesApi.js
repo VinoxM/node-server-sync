@@ -2,6 +2,7 @@ import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
 import { addUserFavorite, filterUserRssFavoritesWithUid, removeUserFavorite } from '#modules/account/service/rssFavoritesService.js';
+import { authAuthenticated } from '#modules/account/utils/authPolicyUtil.js';
 
 const { POST } = apiMethodConst;
 
@@ -12,7 +13,11 @@ const needSecret = () => 'mAou5820.userFavorites';
  * 用户 RSS 订阅收藏管理路由模块 (`/favorites/*`)
  */
 export default defineRoutes({
-    basePath: "/favorites",
+    basePath: '/favorites',
+    defaults: {
+        needSecret,
+        needAuth: authAuthenticated()
+    },
 
     /**
      * 获取当前登录用户的 RSS 订阅收藏 ID 列表
@@ -21,8 +26,6 @@ export default defineRoutes({
      */
     '/getUserSubscriptions': {
         method: POST,
-        needSecret,
-        needAuth: true,
         callback: async (/** @type {ApiRequest} */ req) => {
             const subsIds = req.body['subsIds'];
             const uid = req.userInfo?.id;
@@ -36,8 +39,6 @@ export default defineRoutes({
      */
     '/userSubscription/add': {
         method: POST,
-        needSecret,
-        needAuth: true,
         preCheck: req => checkBodyKeysNotBlank(req, ['rssSubsId']),
         callback: (/** @type {ApiRequest} */ req) => {
             const { rssSubsId } = req.body;
@@ -55,8 +56,6 @@ export default defineRoutes({
      */
     '/userSubscription/del': {
         method: POST,
-        needSecret,
-        needAuth: true,
         preCheck: req => checkBodyKeysNotBlank(req, ['rssSubsId']),
         callback: (/** @type {ApiRequest} */ req) => {
             const { rssSubsId } = req.body;

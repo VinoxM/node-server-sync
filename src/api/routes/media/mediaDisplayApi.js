@@ -14,7 +14,6 @@ import { getMinioClientMatchers } from '#modules/media/service/mediaMinioService
 import videoMinioRep from '#modules/media/repository/videoMinioRep.js';
 import videosRep from '#modules/media/repository/videosRep.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
-import { decodeAuthorization } from '#modules/authorization/authorizationService.js';
 import { addUserFavorites, checkFavorites, getUserFavorites, removeUserFavorites } from '#modules/media/service/mediaFavoritesService.js';
 import { FAVORITES_TARGET_TYPE } from '#modules/media/constants/favoritesConst.js';
 import { getPlaylistByVideoId } from '#modules/media/service/mediaPlaylistService.js';
@@ -25,28 +24,46 @@ import {
     getUserMediaPlayHistory,
     saveMediaVideoProgress
 } from '#modules/media/service/mediaProgressService.js';
-import { NEED_AUTH_CLIENT, needAuthSingleClient } from '#constants/authorizationConst.js';
-import { displaySupporter, ensureVideoAccess, isInsideRequest, needAuthWhenInside } from '#modules/media/supporter/mediaCheckSupporter.js';
+import { NEED_AUTH_CLIENT } from '#constants/authorizationConst.js';
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { authAnyOf, authAuthenticated, authManage, authOptional, authPublic, authService } from '#modules/account/utils/authPolicyUtil.js';
+import {
+    displaySupporter,
+    ensureVideoAccess,
+    insideConditionalPermission,
+    isInsideRequest,
+    needAuthWhenInside
+} from '#modules/media/supporter/mediaCheckSupporter.js';
 
 const { GET, POST } = apiMethodConst;
 
-const needAuth = needAuthSingleClient.MEDIA;
+const needMediaAuth = authAuthenticated([NEED_AUTH_CLIENT.MEDIA]);
+const needMediaInsideAwareAuth = authAuthenticated([NEED_AUTH_CLIENT.MEDIA], {
+    conditionalPermissions: [insideConditionalPermission]
+});
 const needInsideAuth = needAuthWhenInside([NEED_AUTH_CLIENT.MEDIA, NEED_AUTH_CLIENT.MANAGE]);
+const needCheckPolicyAuth = authAnyOf(
+    authManage(PERMISSION.MEDIA_MANAGE),
+    authService('media-ingest')
+);
 const { needSecret, checkInsideSecret } = displaySupporter;
 
 /**
  * 媒体视频前台展示、播放与检索路由模块 (`/media/display/*`)
  */
 export default defineRoutes({
-    basePath: "/media/display",
+    basePath: '/media/display',
+    defaults: {
+        allowCIDR,
+        needSecret
+    },
 
     /**
      * 获取 24 小时内最新入库视频数量 (角标)
      */
-    "/getNewestCount": {
+    '/getNewestCount': {
         method: GET,
         ignoreSecret: true,
-        allowCIDR,
         needAuth: needInsideAuth,
         ignoreAccessPrint: true,
         ignoreReturnPrint: true,
@@ -58,25 +75,20 @@ export default defineRoutes({
      * 复合条件分页检索视频列表
      * 请求体参数：MediaSearchOptions
      */
-    "/searchVideos": {
+    '/searchVideos': {
         method: POST,
         ignoreSecret: true,
-        allowCIDR,
         needAuth: needInsideAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
-        callback: async (/** @type {ApiRequest} */ req) => {
-            const userInfo = await decodeAuthorization(req);
-            return searchVideos(req.body, isInsideRequest(req), userInfo?.id);
-        }
+        callback: async (/** @type {ApiRequest} */ req) => searchVideos(req.body, isInsideRequest(req), req.actor?.uid ?? req.userInfo?.id)
     },
 
     /**
      * 获取分类列表 (区分普通分类与内部私密分类)
      */
-    "/getCategories": {
+    '/getCategories': {
         method: POST,
         ignoreSecret: true,
-        allowCIDR,
         needAuth: needInsideAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: (/** @type {ApiRequest} */ req) => categoriesRep.selectByInside(isInsideRequest(req)).then(({ data }) => data)
@@ -86,19 +98,18 @@ export default defineRoutes({
      * 获取指定分类下的创作者列表 (支持按最新上传与收藏优先排序)
      * 请求体参数：{ categoryId: number, authorName?: string }
      */
-    "/getAuthors": {
+    '/getAuthors': {
         method: POST,
         ignoreSecret: true,
-        allowCIDR,
         needAuth: needInsideAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'categoryId') && checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => {
             const categoryId = req.body['categoryId'];
             const inside = parseInt(req.headers['inside']);
             await checkCategoryExistsByInside(categoryId, inside);
-            const userInfo = await decodeAuthorization(req);
-            if (userInfo) {
-                return authorsRep.selectAuthorsByLatestUploadWithFavorites(categoryId, req.body['authorName'], userInfo.id).then(({ data }) => data);
+            const uid = req.actor?.uid ?? req.userInfo?.id;
+            if (uid) {
+                return authorsRep.selectAuthorsByLatestUploadWithFavorites(categoryId, req.body['authorName'], uid).then(({ data }) => data);
             }
             return authorsRep.selectAuthorsByLatestUpload(categoryId, req.body['authorName']).then(({ data }) => data);
         }
@@ -108,10 +119,9 @@ export default defineRoutes({
      * 获取指定分类下的标签列表及使用频次统计
      * 请求体参数：{ categoryId: number, videoId?: number }
      */
-    "/getTags": {
+    '/getTags': {
         method: POST,
         ignoreSecret: true,
-        allowCIDR,
         needAuth: needInsideAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'categoryId') && checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -126,10 +136,9 @@ export default defineRoutes({
      * 查询单视频基础播放信息 (标题、分类、作者等)
      * 请求体参数：{ videoId: number }
      */
-    "/getVideoDetail": {
+    '/getVideoDetail': {
         method: POST,
-        needSecret,
-        allowCIDR,
+        needAuth: authOptional(),
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'videoId'),
         callback: async (/** @type {ApiRequest} */ req) => {
             await ensureVideoAccess(req, req.body.videoId);
@@ -141,10 +150,9 @@ export default defineRoutes({
      * 查询指定视频已就绪的视频源播放列表
      * 请求体参数：{ videoId: number }
      */
-    "/getSources": {
+    '/getSources': {
         method: POST,
-        needSecret,
-        allowCIDR,
+        needAuth: authOptional(),
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'videoId'),
         callback: async (/** @type {ApiRequest} */ req) => {
             await ensureVideoAccess(req, req.body['videoId']);
@@ -156,10 +164,9 @@ export default defineRoutes({
      * 查询指定视频已就绪的弹幕资源列表
      * 请求体参数：{ videoId: number }
      */
-    "/getBarrage": {
+    '/getBarrage': {
         method: POST,
-        needSecret,
-        allowCIDR,
+        needAuth: authOptional(),
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'videoId'),
         callback: async (/** @type {ApiRequest} */ req) => {
             await ensureVideoAccess(req, req.body['videoId']);
@@ -168,13 +175,12 @@ export default defineRoutes({
     },
 
     /**
-     * 批量校验视频是否符合黑白名单规则与入库可行性
+     * 批量校验视频是否符合黑白名单规则与入库可行性（人机双通道：后台管理员 OR 内网入库脚本）
      * 请求体参数：{ category: string, rules: MediaFilterCheckRule[] }
      */
-    "/videos/checkPolicy": {
+    '/videos/checkPolicy': {
         method: POST,
-        needSecret,
-        allowCIDR,
+        needAuth: needCheckPolicyAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['category']) && checkBodyKeyNotEmptyArray(req, 'rules'),
         callback: (/** @type {ApiRequest} */ req) => checkVideoFilterRules(req.body)
     },
@@ -182,10 +188,9 @@ export default defineRoutes({
     /**
      * 获取当前 MinIO 客户端标签与路由匹配正则列表
      */
-    "/getClientMatchers": {
+    '/getClientMatchers': {
         method: POST,
-        needSecret,
-        allowCIDR,
+        needAuth: authPublic(),
         callback: (/** @type {ApiRequest} */ req) => getMinioClientMatchers(req.body)
     },
 
@@ -195,16 +200,15 @@ export default defineRoutes({
      * 获取用户收藏的视频列表（传 pageNum/pageSize 返回分页对象，不传兼容返回全量数组）
      * 请求体参数：{ pageNum?: number, pageSize?: number }
      */
-    "/getFavoritesVideo": {
+    '/getFavoritesVideo': {
         method: POST,
         ignoreSecret: true,
-        allowCIDR,
-        needAuth,
+        needAuth: needMediaInsideAwareAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => {
-            const userInfo = await decodeAuthorization(req);
-            userInfo || __throwMessage('Permission denied.', -401, 401);
-            return getUserFavorites(userInfo.id, FAVORITES_TARGET_TYPE.VIDEO, isInsideRequest(req), {
+            const uid = req.actor?.uid ?? req.userInfo?.id;
+            uid || __throwMessage('Permission denied.', -401, 401);
+            return getUserFavorites(uid, FAVORITES_TARGET_TYPE.VIDEO, isInsideRequest(req), {
                 pageNum: req.body?.pageNum,
                 pageSize: req.body?.pageSize
             });
@@ -215,16 +219,15 @@ export default defineRoutes({
      * 获取用户收藏的创作者列表（传 pageNum/pageSize 返回分页对象，不传兼容返回全量数组）
      * 请求体参数：{ pageNum?: number, pageSize?: number }
      */
-    "/getFavoritesAuthor": {
+    '/getFavoritesAuthor': {
         method: POST,
         ignoreSecret: true,
-        allowCIDR,
-        needAuth,
+        needAuth: needMediaInsideAwareAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => {
-            const userInfo = await decodeAuthorization(req);
-            userInfo || __throwMessage('Permission denied.', -401, 401);
-            return getUserFavorites(userInfo.id, FAVORITES_TARGET_TYPE.AUTHOR, isInsideRequest(req), {
+            const uid = req.actor?.uid ?? req.userInfo?.id;
+            uid || __throwMessage('Permission denied.', -401, 401);
+            return getUserFavorites(uid, FAVORITES_TARGET_TYPE.AUTHOR, isInsideRequest(req), {
                 pageNum: req.body?.pageNum,
                 pageSize: req.body?.pageSize
             });
@@ -235,16 +238,17 @@ export default defineRoutes({
      * 添加一条收藏记录 (创作者或视频)
      * 请求体参数：{ targetType: '1'|'2', targetId: number }
      */
-    "/addFavorites": {
+    '/addFavorites': {
         method: POST,
-        needSecret,
-        allowCIDR,
-        needAuth,
-        preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyMatch(req, 'targetType', [Object.values(FAVORITES_TARGET_TYPE).join("|")]) && checkBodyKeyNotBlank(req, 'targetId'),
+        needAuth: needMediaAuth,
+        preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyMatch(req, 'targetType', [Object.values(FAVORITES_TARGET_TYPE).join('|')]) && checkBodyKeyNotBlank(req, 'targetId'),
         callback: async (/** @type {ApiRequest} */ req) => {
-            const userInfo = await decodeAuthorization(req);
-            userInfo || __throwMessage('Permission denied.', -401, 401);
-            return addUserFavorites(userInfo.id, req.body.targetType, req.body.targetId);
+            const uid = req.actor?.uid ?? req.userInfo?.id;
+            uid || __throwMessage('Permission denied.', -401, 401);
+            if (req.body.targetType === FAVORITES_TARGET_TYPE.VIDEO) {
+                await ensureVideoAccess(req, req.body.targetId);
+            }
+            return addUserFavorites(uid, req.body.targetType, req.body.targetId);
         }
     },
 
@@ -252,16 +256,14 @@ export default defineRoutes({
      * 取消/删除一条收藏记录
      * 请求体参数：{ targetType: '1'|'2', targetId: number }
      */
-    "/removeFavorites": {
+    '/removeFavorites': {
         method: POST,
-        needSecret,
-        allowCIDR,
-        needAuth,
-        preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyMatch(req, 'targetType', [Object.values(FAVORITES_TARGET_TYPE).join("|")]) && checkBodyKeyNotBlank(req, 'targetId'),
+        needAuth: needMediaAuth,
+        preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyMatch(req, 'targetType', [Object.values(FAVORITES_TARGET_TYPE).join('|')]) && checkBodyKeyNotBlank(req, 'targetId'),
         callback: async (/** @type {ApiRequest} */ req) => {
-            const userInfo = await decodeAuthorization(req);
-            userInfo || __throwMessage('Permission denied.', -401, 401);
-            return removeUserFavorites(userInfo.id, req.body.targetType, req.body.targetId);
+            const uid = req.actor?.uid ?? req.userInfo?.id;
+            uid || __throwMessage('Permission denied.', -401, 401);
+            return removeUserFavorites(uid, req.body.targetType, req.body.targetId);
         }
     },
 
@@ -269,16 +271,14 @@ export default defineRoutes({
      * 批量检查用户对多个目标的收藏状态
      * 请求体参数：{ payload: Array<{ targetId: number, targetType: string }> }
      */
-    "/checkFavorites": {
+    '/checkFavorites': {
         method: POST,
-        needSecret,
-        allowCIDR,
-        needAuth,
+        needAuth: needMediaAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotEmptyArray(req, 'payload'),
         callback: async (/** @type {ApiRequest} */ req) => {
-            const userInfo = await decodeAuthorization(req);
-            userInfo || __throwMessage('Permission denied.', -401, 401);
-            return checkFavorites(userInfo.id, req.body.payload);
+            const uid = req.actor?.uid ?? req.userInfo?.id;
+            uid || __throwMessage('Permission denied.', -401, 401);
+            return checkFavorites(uid, req.body.payload);
         }
     },
 
@@ -287,10 +287,9 @@ export default defineRoutes({
     /**
      * 根据视频 ID 查询所属播单列表及可播放视频清单
      */
-    "/getVideoPlaylists": {
+    '/getVideoPlaylists': {
         method: GET,
-        needSecret,
-        allowCIDR,
+        needAuth: authOptional(),
         preCheck: (/** @type {ApiRequest} */ req) => checkQueryKeyNotBlank(req, 'videoId'),
         callback: async (/** @type {ApiRequest} */ req) => {
             await ensureVideoAccess(req, req.query.videoId);
@@ -304,14 +303,13 @@ export default defineRoutes({
      * 分页获取当前用户在当前主题下的媒体播放历史
      * 请求体参数：{ pageNum?: number, pageSize?: number }
      */
-    "/getUserPlayHistory": {
+    '/getUserPlayHistory': {
         method: POST,
         ignoreSecret: true,
-        allowCIDR,
-        needAuth,
+        needAuth: needMediaInsideAwareAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => {
-            const userInfo = await decodeAuthorization(req);
+            const userInfo = req.userInfo || req.actor?.userInfo;
             userInfo || __throwMessage('Permission denied.', -401, 401);
             return getUserMediaPlayHistory(userInfo, isInsideRequest(req), req.body?.pageNum, req.body?.pageSize);
         }
@@ -321,18 +319,17 @@ export default defineRoutes({
      * 保存当前用户在指定视频与分 P 下的播放进度
      * 请求体参数：{ videoId: number, sourceId: number, currentTime: number, duration?: number }
      */
-    "/saveProgress": {
+    '/saveProgress': {
         method: POST,
         ignoreSecret: true,
-        allowCIDR,
-        needAuth,
+        needAuth: needMediaInsideAwareAuth,
         ignoreAccessPrint: true,
         ignoreReturnPrint: true,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeysNotBlank(req, ['videoId', 'sourceId'])
             && checkBodyKeysNotNull(req, ['currentTime']),
         callback: async (/** @type {ApiRequest} */ req) => {
-            const userInfo = await decodeAuthorization(req);
+            const userInfo = req.userInfo || req.actor?.userInfo;
             userInfo || __throwMessage('Permission denied.', -401, 401);
             const { videoId, sourceId, currentTime, duration } = req.body;
             return saveMediaVideoProgress(userInfo, isInsideRequest(req), { videoId, sourceId, currentTime, duration });
@@ -343,14 +340,13 @@ export default defineRoutes({
      * 获取当前用户在指定视频下的云端播放进度
      * 请求体参数：{ videoId: number }
      */
-    "/getProgress": {
+    '/getProgress': {
         method: POST,
         ignoreSecret: true,
-        allowCIDR,
-        needAuth,
+        needAuth: needMediaInsideAwareAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req) && checkBodyKeyNotBlank(req, 'videoId'),
         callback: async (/** @type {ApiRequest} */ req) => {
-            const userInfo = await decodeAuthorization(req);
+            const userInfo = req.userInfo || req.actor?.userInfo;
             userInfo || __throwMessage('Permission denied.', -401, 401);
             return getMediaVideoProgress(userInfo, isInsideRequest(req), req.body.videoId);
         }
@@ -360,14 +356,13 @@ export default defineRoutes({
      * 删除当前用户在当前主题下的单个或多个视频播放历史
      * 请求体参数：{ videoId: number | number[] }
      */
-    "/delProgress": {
+    '/delProgress': {
         method: POST,
         ignoreSecret: true,
-        allowCIDR,
-        needAuth,
+        needAuth: needMediaInsideAwareAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req) && checkBodyKeysNotNull(req, ['videoId']),
         callback: async (/** @type {ApiRequest} */ req) => {
-            const userInfo = await decodeAuthorization(req);
+            const userInfo = req.userInfo || req.actor?.userInfo;
             userInfo || __throwMessage('Permission denied.', -401, 401);
             return deleteMediaVideoProgress(userInfo, isInsideRequest(req), req.body.videoId);
         }
@@ -376,14 +371,13 @@ export default defineRoutes({
     /**
      * 清空当前用户在当前主题下的全部播放历史
      */
-    "/clearProgress": {
+    '/clearProgress': {
         method: POST,
         ignoreSecret: true,
-        allowCIDR,
-        needAuth,
+        needAuth: needMediaInsideAwareAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => {
-            const userInfo = await decodeAuthorization(req);
+            const userInfo = req.userInfo || req.actor?.userInfo;
             userInfo || __throwMessage('Permission denied.', -401, 401);
             return clearMediaVideoProgress(userInfo, isInsideRequest(req));
         }

@@ -1,38 +1,42 @@
-import { allowLanCIDR as allowCIDR } from "#constants/allowHostsConst.js";
-import apiMethodConst from "#constants/apiMethodConst.js";
-import { checkBodyKeyMatch, checkBodyKeyNotBlank, checkBodyKeysExists, checkBodyKeysNotBlank } from "#utils/preCheckUtil.js";
-import { defineRoutes } from "#utils/defineUtil.js";
-import { getRssCardFailedViews, getSubjectSubscribeTasks, getSubscribeBySubjectId, updateSubscribe } from "#modules/anime/service/rssService.js";
-import { needAuthSingleClient } from "#constants/authorizationConst.js";
-import { getEpisodeMatches } from "#modules/anime/service/rss/rssResultService.js";
-import { analysisRssSubscribe, createSubscribeBySubjectId } from "#modules/anime/service/rss/rssSubscribeService.js";
+import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
+import apiMethodConst from '#constants/apiMethodConst.js';
+import { checkBodyKeyMatch, checkBodyKeyNotBlank, checkBodyKeysExists, checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
+import { defineRoutes } from '#utils/defineUtil.js';
+import { getRssCardFailedViews, getSubjectSubscribeTasks, getSubscribeBySubjectId, updateSubscribe } from '#modules/anime/service/rssService.js';
+import { getEpisodeMatches } from '#modules/anime/service/rss/rssResultService.js';
+import { analysisRssSubscribe, createSubscribeBySubjectId } from '#modules/anime/service/rss/rssSubscribeService.js';
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { authManage } from '#modules/account/utils/authPolicyUtil.js';
 
 const { GET, POST } = apiMethodConst;
-const needSecret = () => "mAou5820.anime.rss";
+const needSecret = () => 'mAou5820.anime.rss';
+const needAuth = authManage(PERMISSION.ANIME_MANAGE);
 
 /**
  * RSS 订阅与规则管理路由模块 (`/anime/rss/*`)
  */
 export default defineRoutes({
-    basePath: "/anime/rss",
+    basePath: '/anime/rss',
+    defaults: {
+        allowCIDR,
+        needSecret
+    },
 
     /**
      * 获取全局配置的 RSS 标题过滤正则规则列表
+     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.ANIME_MANAGE)
      */
     '/getRssMatchers': {
         method: GET,
-        allowCIDR,
-        needSecret,
-        callback: () => __env.get("rss.matchers", [])
+        callback: () => __env.get('rss.matchers', [])
     },
 
     /**
      * 获取全局配置的集数/话数提取正则模板列表
+     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.ANIME_MANAGE)
      */
     '/getEpisodeMatchers': {
         method: GET,
-        allowCIDR,
-        needSecret,
         callback: () => getEpisodeMatches()
     },
 
@@ -41,11 +45,9 @@ export default defineRoutes({
      */
     '/getCardFailedViews': {
         method: GET,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
+        needAuth,
         ignoreAccessPrint: true,
         ignoreReturnPrint: true,
-        needSecret,
         callback: () => getRssCardFailedViews()
     },
 
@@ -55,9 +57,7 @@ export default defineRoutes({
      */
     '/getSubjectSubscribe': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
+        needAuth,
         preCheck: (req) => checkBodyKeyNotBlank(req, 'subjectId'),
         callback: req => getSubscribeBySubjectId(req.body.subjectId)
     },
@@ -68,9 +68,7 @@ export default defineRoutes({
      */
     '/initSubjectSubscribe': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        needSecret,
-        allowCIDR,
+        needAuth,
         preCheck: req => checkBodyKeyNotBlank(req, 'subjectId'),
         callback: req => {
             const { subjectId } = req.body;
@@ -84,9 +82,7 @@ export default defineRoutes({
      */
     '/updateSubscribe': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        needSecret,
-        allowCIDR,
+        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['subsId', 'startTime'])
             && checkBodyKeyMatch(req, 'goon', [/[01]/])
             && checkBodyKeysExists(req, ['url', 'regex']),
@@ -97,11 +93,9 @@ export default defineRoutes({
      * 测试指定 RSS URL 和正则表达式的抓取解析结果
      * 请求体参数：{ url: string, regex?: string }
      */
-    "/subscribeTest": {
+    '/subscribeTest': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        needSecret,
-        allowCIDR,
+        needAuth,
         preCheck: (req) => checkBodyKeyNotBlank(req, 'url'),
         callback: async (req) => {
             const results = await analysisRssSubscribe({ regex: req.body.regex, url: req.body.url });
@@ -113,11 +107,9 @@ export default defineRoutes({
      * 根据条目 ID 查询订阅信息以及下载任务相关列表信息
      * 请求体参数：{ subjectId: number }
      */
-    "/getSubjectSubscribeTasks": {
+    '/getSubjectSubscribeTasks': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        needSecret,
-        allowCIDR,
+        needAuth,
         preCheck: req => checkBodyKeyNotBlank(req, 'subjectId'),
         callback: req => getSubjectSubscribeTasks(req.body.subjectId)
     }

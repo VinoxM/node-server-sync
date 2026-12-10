@@ -6,14 +6,15 @@ import { getRequestRealIp } from "#utils/requestUtil.js";
 import clashFileNameConst from "#modules/clash/constants/clashFileNameConst.js";
 import { concatClashYaml } from "#modules/clash/service/clashConcatService.js";
 import { getClashFileContent } from "#modules/clash/service/clashService.js";
-import { subscribeSources } from "#modules/clash/service/clashSubscribeService.js";
+import { subscribeSources } from '#modules/clash/service/clashSubscribeService.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
+import { authService } from '#modules/account/utils/authPolicyUtil.js';
 
 const { POST, GET } = apiMethodConst;
 const { SECRET } = apiHeaderConst;
 
 /** 获取 Clash 路由通信秘钥 */
-const needSecret = () => "mAou5820.clash";
+const needSecret = () => 'mAou5820.clash';
 
 const clashFileName = 'config.yml';
 
@@ -21,7 +22,11 @@ const clashFileName = 'config.yml';
  * Clash 代理配置分发与订阅管理路由模块 (`/clash/*`)
  */
 export default defineRoutes({
-    basePath: "/clash",
+    basePath: '/clash',
+    defaults: {
+        needSecret,
+        needAuth: authService('clash-sub')
+    },
 
     /**
      * 订阅客户端拉取 Clash 配置文件接口
@@ -60,7 +65,6 @@ export default defineRoutes({
     "/subscribe": {
         method: POST,
         allowCIDR,
-        needSecret,
         callback: (/** @type {ApiRequest} */ req) => {
             const realIp = getRequestRealIp(req);
             return subscribeSources(realIp);
@@ -73,7 +77,6 @@ export default defineRoutes({
     "/concat": {
         method: POST,
         allowCIDR,
-        needSecret,
         callback: () => concatClashYaml()
     }
 });

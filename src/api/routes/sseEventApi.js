@@ -4,6 +4,7 @@ import { checkQueryKeyValue } from "#utils/preCheckUtil.js";
 import { storeSSE } from "#modules/socket/sseStorage.js";
 import { NOTIFICATION_CHANNEL } from '#modules/notification/constants/notificationConst.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
+import { authService } from '#modules/account/utils/authPolicyUtil.js';
 
 const { GET, POST } = apiMethodConst;
 const needNotificationSecret = () => 'mAou5820.notification';
@@ -21,6 +22,7 @@ export default defineRoutes({
         allowCIDR,
         ignoreTrace: true,
         ignoreSecret: true,
+        needAuth: authService('sse-executor'),
         maybeStream: true,
         preCheck: (/** @type {ApiRequest} */ req) => checkQueryKeyValue(req, 'secret', 'mAou5820.sseEvents', { errorStatus: 400 }),
         ignoreReturn: true,

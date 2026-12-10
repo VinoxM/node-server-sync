@@ -1,12 +1,14 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
-import { NEED_AUTH_CLIENT, needAuthMagicBookAll, needAuthSingleClient } from '#common/constants/authorizationConst.js';
+import { MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
+import { authAuthenticated } from '#modules/account/utils/authPolicyUtil.js';
 import { TODO_SYNC_ENTITY_TYPES } from '#modules/magicBook/constants/magicBookConst.js';
 import { getBaselineSnapshot, pullChanges, pushChanges } from '#modules/magicBook/service/syncService.js';
 
 const { POST } = apiMethodConst;
-const needAuthDesktopOnly = needAuthSingleClient.MAGIC_BOOK;
+const needAuthMagicBookAll = authAuthenticated(MAGIC_BOOK_ALL_CLIENTS);
+const needAuthDesktopOnly = authAuthenticated([NEED_AUTH_CLIENT.MAGIC_BOOK]);
 const needSecret = () => 'mAou5820.magic-book';
 
 /**
@@ -24,6 +26,9 @@ const resolveAllowedEntityTypes = (req) => {
  */
 export default defineRoutes({
     basePath: '/magic-book/sync',
+    defaults: {
+        needSecret
+    },
 
     /**
      * 增量变更拉取 (支持按 entity_types 实体过滤，非桌面端强制裁剪至 Todo 白名单)
@@ -32,7 +37,6 @@ export default defineRoutes({
     '/pull': {
         method: POST,
         needAuth: needAuthMagicBookAll,
-        needSecret,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             const { cursor, limit, entity_types, entityTypes } = req.body;
@@ -51,7 +55,6 @@ export default defineRoutes({
     '/push': {
         method: POST,
         needAuth: needAuthMagicBookAll,
-        needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['device_id']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
@@ -68,7 +71,6 @@ export default defineRoutes({
     '/snapshot': {
         method: POST,
         needAuth: needAuthDesktopOnly,
-        needSecret,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             const { profile_id, scope_type, scope_id } = req.body;

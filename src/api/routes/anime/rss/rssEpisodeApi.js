@@ -8,28 +8,30 @@ import {
     retryFailedEpisode, updateFailedEpisode
 } from '#modules/anime/service/rss/rssEpisodeService.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
-import { needAuthSingleClient } from '#common/constants/authorizationConst.js';
 import { defineRoutes } from '#common/utils/defineUtil.js';
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { authManage } from '#modules/account/utils/authPolicyUtil.js';
 
 const { POST } = apiMethodConst;
-const needAuth = needAuthSingleClient.MANAGE;
-const needSecret = () => "mAou5820.anime.rssEpisode";
+const needSecret = () => 'mAou5820.anime.rssEpisode';
 
 /**
  * RSS 剧集与异常解析管理路由模块 (`/anime/rss/episode/*`)
  */
 export default defineRoutes({
-    basePath: "/anime/rss/episode",
+    basePath: '/anime/rss/episode',
+    defaults: {
+        allowCIDR,
+        needSecret,
+        needAuth: authManage(PERMISSION.ANIME_MANAGE)
+    },
 
     /**
      * 删除单条已入库剧集（同步清理 MinIO 媒体文件）
      * 请求体参数：{ episodeId: number }
      */
-    "/deleteEpisode": {
+    '/deleteEpisode': {
         method: POST,
-        needAuth,
-        allowCIDR,
-        needSecret,
         preCheck: req => checkBodyKeyNotBlank(req, 'episodeId'),
         callback: req => deleteOneEpisode(req.body.episodeId)
     },
@@ -38,11 +40,8 @@ export default defineRoutes({
      * 批量删除已入库剧集（同步清理 MinIO 媒体文件）
      * 请求体参数：{ episodeIds: Array<number> }
      */
-    "/deleteEpisodeBatch": {
+    '/deleteEpisodeBatch': {
         method: POST,
-        needAuth,
-        allowCIDR,
-        needSecret,
         preCheck: req => checkBodyKeyNotEmptyArray(req, 'episodeIds'),
         callback: req => deleteEpisodeBatch(req.body.episodeIds)
     },
@@ -53,9 +52,6 @@ export default defineRoutes({
      */
     '/retryFailedEpisode': {
         method: POST,
-        needAuth,
-        allowCIDR,
-        needSecret,
         maybeStream: true,
         preCheck: req => checkBodyKeyNotBlank(req, 'failedEpisodeId'),
         callback: req => retryFailedEpisode(req.body.failedEpisodeId)
@@ -67,9 +63,6 @@ export default defineRoutes({
      */
     '/updateFailedEpisode': {
         method: POST,
-        needAuth,
-        allowCIDR,
-        needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['id', 'rootPath', 'fileName']) && checkBodyKeysExists(req, ['episode', 'link']),
         callback: req => updateFailedEpisode(req.body)
     },
@@ -80,9 +73,6 @@ export default defineRoutes({
      */
     '/ignoreFailedEpisode': {
         method: POST,
-        needAuth,
-        allowCIDR,
-        needSecret,
         preCheck: req => checkBodyKeyNotBlank(req, 'failedEpisodeId'),
         callback: req => ignoreFailedEpisode(req.body.failedEpisodeId)
     },
@@ -93,9 +83,6 @@ export default defineRoutes({
      */
     '/deleteFailedEpisode': {
         method: POST,
-        needAuth,
-        allowCIDR,
-        needSecret,
         preCheck: req => checkBodyKeyNotBlank(req, 'failedEpisodeId'),
         callback: req => deleteOneFailedEpisode(req.body.failedEpisodeId)
     },
@@ -106,9 +93,6 @@ export default defineRoutes({
      */
     '/deleteFailedEpisodeBatch': {
         method: POST,
-        needAuth,
-        allowCIDR,
-        needSecret,
         preCheck: req => checkBodyKeyNotEmptyArray(req, 'failedEpisodeIds'),
         callback: req => deleteFailedEpisodeBatch(req.body.failedEpisodeIds)
     }

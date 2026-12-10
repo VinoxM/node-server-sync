@@ -24,6 +24,8 @@ export const PERMISSION = Object.freeze({
     OPS_NOTIFICATION_READ: 'ops:notification:read',
     OPS_STORAGE_READ: 'ops:storage:read',
     OPS_STORAGE_WRITE: 'ops:storage:write',
+    OPS_SYSTEM_READ: 'ops:system:read',
+    OPS_SYSTEM_WRITE: 'ops:system:write',
 
     // 局域网设备管理
     ARP_READ: 'arp:read',
@@ -151,6 +153,24 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         implies: Object.freeze([PERMISSION.OPS_STORAGE_READ]),
         patIssuable: true,
         patAllowedClients: ACCOUNT_AND_MANAGE_PAT_CLIENTS
+    }),
+    Object.freeze({
+        code: PERMISSION.OPS_SYSTEM_READ,
+        group: 'ops',
+        label: '系统运维信息只读',
+        description: '查看系统 SSH 执行器节点等基础运维只读信息',
+        implies: Object.freeze([PERMISSION.MANAGE_ACCESS]),
+        patIssuable: false,
+        patAllowedClients: NO_PAT_CLIENTS
+    }),
+    Object.freeze({
+        code: PERMISSION.OPS_SYSTEM_WRITE,
+        group: 'ops',
+        label: '系统运维配置控制',
+        description: '热重载系统运维配置（如 ARP 目标列表等高危系统控制操作，禁止通过 PAT 委托）',
+        implies: Object.freeze([PERMISSION.OPS_SYSTEM_READ]),
+        patIssuable: false,
+        patAllowedClients: NO_PAT_CLIENTS
     }),
     Object.freeze({
         code: PERMISSION.ARP_READ,

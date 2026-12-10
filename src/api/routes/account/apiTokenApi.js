@@ -2,13 +2,12 @@ import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
 import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
+import { authAuthenticated } from '#modules/account/utils/authPolicyUtil.js';
 import apiTokenService from '#modules/account/service/apiTokenService.js';
 import { resolveUserAccess } from '#modules/account/service/rbacService.js';
 
 const { POST } = apiMethodConst;
-const needAuth = Object.freeze({
-    clients: Object.freeze([NEED_AUTH_CLIENT.ACCOUNT])
-});
+const needAuth = authAuthenticated([NEED_AUTH_CLIENT.ACCOUNT]);
 const needSecret = () => 'mAou5820.magic-book';
 
 /**
@@ -16,6 +15,10 @@ const needSecret = () => 'mAou5820.magic-book';
  */
 export default defineRoutes({
     basePath: '/account/api-token',
+    defaults: {
+        needAuth,
+        needSecret
+    },
 
     /**
      * 签发个人访问令牌（仅本次响应返回完整明文，强制开启 ignoreReturnPrint 防日志泄露）
@@ -23,8 +26,6 @@ export default defineRoutes({
      */
     '/create': {
         method: POST,
-        needAuth,
-        needSecret,
         ignoreReturnPrint: true,
         preCheck: req => checkBodyKeysNotBlank(req, ['name']),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -40,8 +41,6 @@ export default defineRoutes({
      */
     '/scopes': {
         method: POST,
-        needAuth,
-        needSecret,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             const clientId = req.userInfo?.clientId;
@@ -58,8 +57,6 @@ export default defineRoutes({
      */
     '/list': {
         method: POST,
-        needAuth,
-        needSecret,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             return apiTokenService.listApiTokens(uid, req.body);
@@ -72,8 +69,6 @@ export default defineRoutes({
      */
     '/revoke': {
         method: POST,
-        needAuth,
-        needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['id']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;

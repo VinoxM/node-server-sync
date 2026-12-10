@@ -4,18 +4,24 @@ import {
     deleteEpisodeSubtitle, deleteEpisodeSubtitleBatch, deleteEpisodeSubtitleFile, getRssSubtitleMatchers,
     recalculateEpisodeSubtitleFonts, retryUploadEpisodeSubtitle, updateEpisodeSubtitle
 } from '#modules/anime/service/rss/rssSubtitleService.js';
-import { needAuthSingleClient } from '#common/constants/authorizationConst.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
 import { defineRoutes } from '#utils/defineUtil.js';
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { authManage } from '#modules/account/utils/authPolicyUtil.js';
 
 const { POST } = apiMethodConst;
-const needSecret = () => "mAou5820.anime.rssSubtitle";
+const needSecret = () => 'mAou5820.anime.rssSubtitle';
+const needAuth = authManage(PERMISSION.ANIME_MANAGE);
 
 /**
  * RSS 剧集字幕管理路由模块 (`/anime/rss/subtitle/*`)
  */
 export default defineRoutes({
-    basePath: "/anime/rss/subtitle",
+    basePath: '/anime/rss/subtitle',
+    defaults: {
+        allowCIDR,
+        needSecret
+    },
 
     /**
      * 更新字幕信息（集数、标题、关联字体、文件路径等）
@@ -23,9 +29,7 @@ export default defineRoutes({
      */
     '/updateSubtitle': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
+        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['id']) && checkBodyKeysExists(req, ['episode', 'title', 'fonts', 'rootPath', 'fileName', 'minioLink']),
         callback: req => updateEpisodeSubtitle(req.body)
     },
@@ -36,9 +40,7 @@ export default defineRoutes({
      */
     '/retryUploadEpisodeSubtitle': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
+        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['id']),
         callback: req => retryUploadEpisodeSubtitle(req.body.id)
     },
@@ -49,9 +51,7 @@ export default defineRoutes({
      */
     '/recalculateAssSubtitleFonts': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
+        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['id']),
         callback: req => recalculateEpisodeSubtitleFonts(req.body.id)
     },
@@ -62,9 +62,7 @@ export default defineRoutes({
      */
     '/deleteSubtitle': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
+        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['id']),
         callback: req => deleteEpisodeSubtitle(req.body.id)
     },
@@ -75,9 +73,7 @@ export default defineRoutes({
      */
     '/deleteSubtitleBatch': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
+        needAuth,
         preCheck: req => checkBodyKeyNotEmptyArray(req, 'ids'),
         callback: req => deleteEpisodeSubtitleBatch(req.body.ids)
     },
@@ -88,20 +84,17 @@ export default defineRoutes({
      */
     '/deleteSubtitleFile': {
         method: POST,
-        needAuth: needAuthSingleClient.MANAGE,
-        allowCIDR,
-        needSecret,
+        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['id']),
         callback: req => deleteEpisodeSubtitleFile(req.body.id)
     },
 
     /**
      * 获取配置的字幕标题/语言提取正则匹配规则列表
+     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.ANIME_MANAGE)
      */
     '/getSubtitleMatchers': {
         method: POST,
-        needSecret,
-        allowCIDR,
         callback: () => getRssSubtitleMatchers()
     }
 });

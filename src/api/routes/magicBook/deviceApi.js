@@ -1,15 +1,14 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
-import { MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT, needAuthMagicBookAll } from '#common/constants/authorizationConst.js';
+import { MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
+import { authAuthenticated } from '#modules/account/utils/authPolicyUtil.js';
 import { getDeviceList, registerDevice, removeDevice } from '#modules/magicBook/service/syncDeviceService.js';
 import { getRequestRealIp, getRequestTokenHash } from '#utils/requestUtil.js';
 
 const { POST } = apiMethodConst;
-const needAuthRegister = needAuthMagicBookAll;
-const needAuthManageDevice = Object.freeze({
-    clients: Object.freeze([...MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT.ACCOUNT])
-});
+const needAuthRegister = authAuthenticated(MAGIC_BOOK_ALL_CLIENTS);
+const needAuthManageDevice = authAuthenticated([...MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT.ACCOUNT]);
 const needSecret = () => 'mAou5820.magic-book';
 
 /**
@@ -17,6 +16,9 @@ const needSecret = () => 'mAou5820.magic-book';
  */
 export default defineRoutes({
     basePath: '/magic-book/device',
+    defaults: {
+        needSecret
+    },
 
     /**
      * 客户端设备登记或活跃时间更新
@@ -25,7 +27,6 @@ export default defineRoutes({
     '/register': {
         method: POST,
         needAuth: needAuthRegister,
-        needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['device_id', 'device_name', 'platform']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
@@ -45,7 +46,6 @@ export default defineRoutes({
     '/list': {
         method: POST,
         needAuth: needAuthManageDevice,
-        needSecret,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             const tokenHash = getRequestTokenHash(req);
@@ -60,7 +60,6 @@ export default defineRoutes({
     '/remove': {
         method: POST,
         needAuth: needAuthManageDevice,
-        needSecret,
         preCheck: req => checkBodyKeysNotBlank(req, ['device_id']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;

@@ -1,11 +1,12 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
-import { needAuthMagicBookAll } from '#common/constants/authorizationConst.js';
+import { MAGIC_BOOK_ALL_CLIENTS } from '#common/constants/authorizationConst.js';
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { authPermission } from '#modules/account/utils/authPolicyUtil.js';
 import todoService from '#modules/magicBook/service/todoService.js';
 
 const { POST } = apiMethodConst;
-const needAuth = needAuthMagicBookAll;
 const needSecret = () => 'mAou5820.magic-book';
 
 /**
@@ -13,6 +14,9 @@ const needSecret = () => 'mAou5820.magic-book';
  */
 export default defineRoutes({
     basePath: '/magic-book/todo',
+    defaults: {
+        needSecret
+    },
 
     /**
      * 全量基线快照拉取 (Keyset 分页，供首次登录或游标过期自愈)
@@ -20,8 +24,7 @@ export default defineRoutes({
      */
     '/snapshot': {
         method: POST,
-        needAuth,
-        needSecret,
+        needAuth: authPermission(MAGIC_BOOK_ALL_CLIENTS, PERMISSION.TODO_READ),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             return todoService.getTodoSnapshot(uid, req.body);
@@ -34,8 +37,7 @@ export default defineRoutes({
      */
     '/import': {
         method: POST,
-        needAuth,
-        needSecret,
+        needAuth: authPermission(MAGIC_BOOK_ALL_CLIENTS, PERMISSION.TODO_WRITE),
         preCheck: req => checkBodyKeysNotBlank(req, ['device_id']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
