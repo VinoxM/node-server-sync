@@ -17,7 +17,7 @@ import {
     processSingleEpisodeFile,
     runInEpisodeResolveQueue
 } from "#modules/anime/service/rss/rssEpisodeService.js";
-import { filterUserRssFavorites } from "#modules/account/service/rssFavoritesService.js";
+import { filterUserRssFavorites } from "#modules/anime/service/rssFavoritesService.js";
 import { pushNotification } from '#notification';
 import { NOTIFICATION_EVENT, NOTIFICATION_LEVEL } from '#modules/notification/constants/notificationConst.js';
 import { sanitizeAlertSummary } from '#modules/notification/utils/notificationUtil.js';

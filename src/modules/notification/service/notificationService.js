@@ -10,7 +10,7 @@ import {
 } from '../constants/notificationConst.js';
 import { normalizeNotificationLevel, safeSerializeExtra } from '../utils/notificationUtil.js';
 import { broadcastSSE, closeSSEClients } from '#modules/socket/sseStorage.js';
-import { listUserRssFavoritesBySubsIds } from '#modules/account/service/rssFavoritesService.js';
+import { listUserRssFavoritesBySubsIds } from '#modules/anime/service/rssFavoritesService.js';
 
 function safeParseExtra(rawExtra) {
     if (rawExtra === undefined || rawExtra === null) {

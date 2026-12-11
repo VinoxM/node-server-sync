@@ -167,6 +167,15 @@ sqlite:
             CONSTRAINT `idx_bangumi_images_link_key` UNIQUE (`link`)
           );
           CREATE INDEX `idx_bangumi_images_object_size` ON bangumi_images(`object_size`);
+      - tableName: user_rss_favorites
+        DDL: |
+          CREATE TABLE user_rss_favorites (
+            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            `uid` INTEGER NOT NULL,
+            `rss_subs_id` INTEGER NOT NULL,
+            CONSTRAINT `idx_uid_rss_id` UNIQUE (`uid`, `rss_subs_id`)
+          );
+          CREATE INDEX `idx_user_rss_favorites_subs_id` ON user_rss_favorites(`rss_subs_id`, `uid`);
     kuro:
       - tableName: kuro_community_account
         DDL: |
@@ -214,14 +223,6 @@ sqlite:
             CONSTRAINT `idx_uname` UNIQUE (`uname`)
           );
           CREATE INDEX `idx_auth_user_status` ON auth_user(`status`);
-      - tableName: user_rss_favorites
-        DDL: |
-          CREATE TABLE user_rss_favorites (
-            `id` integer PRIMARY KEY NOT NULL,
-            `uid` integer NOT NULL,
-            `rss_subs_id` integer NOT NULL,
-            CONSTRAINT `idx_uid_rss_id` UNIQUE (`uid`, `rss_subs_id`)
-          )
       - tableName: user_api_tokens
         DDL: |
           CREATE TABLE user_api_tokens (

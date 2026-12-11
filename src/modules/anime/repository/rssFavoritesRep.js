@@ -1,7 +1,7 @@
-const dbName = 'account';
+const dbName = 'anime';
 
 /**
- * 用户 RSS 订阅收藏数据访问仓库
+ * 番剧 RSS 订阅收藏数据访问仓库（anime.db -> user_rss_favorites）
  */
 export default {
     /**
@@ -23,15 +23,14 @@ export default {
     },
 
     /**
-     * 插入一条用户 RSS 订阅收藏记录（已存在时跳过插入）
+     * 插入一条用户 RSS 订阅收藏记录（已存在时忽略）
      * @param {number|string} uid - 用户 ID
      * @param {number|string} subsId - RSS 订阅 ID
      * @returns {Promise<ExecResult>} 插入结果对象
      */
     insertUserFavorite: (uid, subsId) => {
-        const sql = 'INSERT INTO user_rss_favorites(uid, rss_subs_id) SELECT ?,? WHERE NOT EXISTS (' +
-            'SELECT 1 FROM user_rss_favorites WHERE uid = ? AND rss_subs_id = ?)';
-        return __sqliteDB.insert(sql, [uid, subsId, uid, subsId], null, dbName);
+        const sql = 'INSERT OR IGNORE INTO user_rss_favorites(uid, rss_subs_id) VALUES (?, ?)';
+        return __sqliteDB.insert(sql, [uid, subsId], null, dbName);
     },
 
     /**
@@ -54,14 +53,14 @@ export default {
         if (__isEmptyArray(subsIds)) {
             return Promise.resolve({ rows: 0, data: [] });
         }
-        let sql = 'SELECT rss_subs_id as rssSubscribeId FROM user_rss_favorites WHERE rss_subs_id IN (';
         const arr = Array.from(subsIds);
-        sql += new Array(arr.length).fill('?').join(',') + ')';
+        const placeholders = new Array(arr.length).fill('?').join(',');
+        const sql = `SELECT rss_subs_id as rssSubscribeId FROM user_rss_favorites WHERE rss_subs_id IN (${placeholders})`;
         return __sqliteDB.selectAll(sql, arr, null, dbName);
     },
 
     /**
-     * 根据多个 RSS 订阅 ID 批量查询关联的 (uid, rssSubscribeId) 列表（供追番更新写扩散定向通知）
+     * 根据多个 RSS 订阅 ID 批量查询关联的 (uid, rssSubscribeId) 列表（供追番更新写扩散定向通知，命中覆盖索引）
      * @param {Array<number|string>} subsIds
      * @returns {Promise<QueryResult<{ uid: number, rssSubscribeId: number }>>}
      */

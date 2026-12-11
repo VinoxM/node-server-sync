@@ -814,10 +814,11 @@ export async function deleteUserByAdmin(operatorUid, targetUid, rawConfirmUname)
     invalidateUserAccessCache(uid);
     invalidateApiTokenCacheByUid(uid);
 
-    // Step 2: 先幂等清理 3 个外部业务库及 MinIO 头像对象（严禁触碰 kuro 库）
+    // Step 2: 先幂等清理 4 个外部业务库及 MinIO 头像对象（严禁触碰 kuro 库）
     const purged = {
         magicBook: 0,
         mediaFavorites: 0,
+        animeFavorites: 0,
         userNotifications: 0,
         accountAux: 0,
         avatarDeleted: false
@@ -841,6 +842,11 @@ export async function deleteUserByAdmin(operatorUid, targetUid, rawConfirmUname)
         purged.mediaFavorites = Number(res?.rows || 0);
     }
 
+    if (isSqliteDbConfigured('anime')) {
+        const res = await __sqliteDB.delete(`DELETE FROM user_rss_favorites WHERE uid = ?`, [uid], null, 'anime');
+        purged.animeFavorites = Number(res?.rows || 0);
+    }
+
     if (isSqliteDbConfigured('socket')) {
         const res = await __sqliteDB.delete(
             `DELETE FROM channel_notification WHERE scope_type = 'user' AND scope_value = ?`,
@@ -856,8 +862,7 @@ export async function deleteUserByAdmin(operatorUid, targetUid, rawConfirmUname)
         const r1 = await tx.delete(`DELETE FROM user_roles WHERE uid = ?`, [uid]);
         const r2 = await tx.delete(`DELETE FROM user_devices WHERE uid = ?`, [uid]);
         const r3 = await tx.delete(`DELETE FROM user_api_tokens WHERE uid = ?`, [uid]);
-        const r4 = await tx.delete(`DELETE FROM user_rss_favorites WHERE uid = ?`, [uid]);
-        purged.accountAux = Number(r1?.rows || 0) + Number(r2?.rows || 0) + Number(r3?.rows || 0) + Number(r4?.rows || 0);
+        purged.accountAux = Number(r1?.rows || 0) + Number(r2?.rows || 0) + Number(r3?.rows || 0);
         await accountRep.deleteById(uid, tx);
     }, null, accountDbName);
 

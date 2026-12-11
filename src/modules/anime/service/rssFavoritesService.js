@@ -1,4 +1,4 @@
-import rssFavoritesRep from "#modules/account/repository/rssFavoritesRep.js";
+import rssFavoritesRep from '#modules/anime/repository/rssFavoritesRep.js';
 
 /**
  * 根据 RSS 订阅 ID 列表批量过滤出已被收藏的记录
@@ -6,7 +6,7 @@ import rssFavoritesRep from "#modules/account/repository/rssFavoritesRep.js";
  * @returns {Promise<Array<{ rssSubscribeId: number }>>} 已被收藏的订阅 ID 列表
  */
 export async function filterUserRssFavorites(rssSubsIds) {
-    return rssFavoritesRep.selectUserFavoritesBySubsIds(rssSubsIds).then(({ data }) => data)
+    return rssFavoritesRep.selectUserFavoritesBySubsIds(rssSubsIds).then(({ data }) => data);
 }
 
 /**
@@ -15,7 +15,7 @@ export async function filterUserRssFavorites(rssSubsIds) {
  * @returns {Promise<Array<{ uid: number, rssSubscribeId: number }>>}
  */
 export async function listUserRssFavoritesBySubsIds(rssSubsIds) {
-    return rssFavoritesRep.selectUidAndSubsBySubsIds(rssSubsIds).then(({ data }) => data || [])
+    return rssFavoritesRep.selectUidAndSubsBySubsIds(rssSubsIds).then(({ data }) => data || []);
 }
 
 /**
@@ -25,7 +25,7 @@ export async function listUserRssFavoritesBySubsIds(rssSubsIds) {
  * @returns {Promise<Array<{ rssSubscribeId: number }>>} 收藏列表
  */
 export async function filterUserRssFavoritesWithUid(uid, subsIds) {
-    return rssFavoritesRep.selectUserFavorites(uid, subsIds).then(({ data }) => data)
+    return rssFavoritesRep.selectUserFavorites(uid, subsIds).then(({ data }) => data);
 }
 
 /**
@@ -35,7 +35,7 @@ export async function filterUserRssFavoritesWithUid(uid, subsIds) {
  * @returns {Promise<number>} 插入影响的行数
  */
 export async function addUserFavorite(uid, subsId) {
-    return rssFavoritesRep.insertUserFavorite(uid, subsId).then(res => res.rows)
+    return rssFavoritesRep.insertUserFavorite(uid, subsId).then((res) => res.rows);
 }
 
 /**
@@ -45,5 +45,5 @@ export async function addUserFavorite(uid, subsId) {
  * @returns {Promise<number>} 删除影响的行数
  */
 export async function removeUserFavorite(uid, subsId) {
-    return rssFavoritesRep.deleteUserFavorite(uid, subsId).then(res => res.rows)
+    return rssFavoritesRep.deleteUserFavorite(uid, subsId).then((res) => res.rows);
 }

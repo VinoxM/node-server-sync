@@ -309,7 +309,6 @@ export default defineRoutes({
 | | `/admin/updateUserRoles` | `authManage(PERMISSION.USER_MANAGE)` | 已接入 |
 | | `/register`, `/admin/resetUserPassword`, `/admin/setUserStatus`, `/admin/renameUser`, `/admin/deleteUser` | `authManage(PERMISSION.USER_MANAGE, { roles: [USER_ROLE.ADMIN] })` | 已接入 |
 | [`account/apiTokenApi.js`](../src/api/routes/account/apiTokenApi.js) (`/account/api-token`) | `/create`, `/scopes`, `/list`, `/revoke` | `authAuthenticated(API_TOKEN_CLIENTS)` | 业务层按 `req.actor.permissions` 实时裁切可签发 Scope |
-| [`account/favoritesApi.js`](../src/api/routes/account/favoritesApi.js) (`/favorites`) | `/getUserSubscriptions`, `/userSubscription/add`, `/userSubscription/del` | `authAuthenticated()` | 本人 `uid` 隔离 |
 
 ### 6.2 运维监控、局域网设备与通信域（5 个模块，21 个接口）
 
@@ -367,6 +366,7 @@ export default defineRoutes({
 | :--- | :--- | :--- | :--- |
 | [`anime/animeApi.js`](../src/api/routes/anime/animeApi.js) (`/anime`) | `/search`, `/search.semantic`, `/calendar`, `/information` | `authOptional()` | 公开检索 + 自动注入 `req.actor` 附带用户收藏态（移除手写 `decodeAuthorization`） |
 | | `/getUserFavorites`, `/getEpisodeSource`, `/getUserPlayHistory`, `/saveProgress`, `/delProgress`, `/clearProgress` | `authAuthenticated([ANIME])` | 本人数据隔离，复用 `req.actor` |
+| [`anime/animeFavoritesApi.js`](../src/api/routes/anime/animeFavoritesApi.js) (`/anime/favorites`) | `/getUserSubscriptions`, `/userSubscription/add`, `/userSubscription/del` | `defaults`: `authAuthenticated([ANIME])` | 已随 `Todo-AnimeFavoritesMigration.md` 归位 `anime` 域并收紧至 `client-anime` |
 | [`anime/animeImagesApi.js`](../src/api/routes/anime/animeImagesApi.js) | 全部 3 个图片代理接口 | `defaults`: `authPublic()` | 公开静态/代理图片 |
 | [`anime/subjectApi.js`](../src/api/routes/anime/subjectApi.js) | `/getSeasons` | `authPublic()` | **`node-anime` 游客筛选页调用**，必须公开 |
 | | 其余 12 个后台番剧管理接口 | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | 模块级 `defaults` 收口 |

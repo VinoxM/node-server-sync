@@ -1,22 +1,23 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
-import { addUserFavorite, filterUserRssFavoritesWithUid, removeUserFavorite } from '#modules/account/service/rssFavoritesService.js';
+import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
 import { authAuthenticated } from '#modules/account/utils/authPolicyUtil.js';
+import { addUserFavorite, filterUserRssFavoritesWithUid, removeUserFavorite } from '#modules/anime/service/rssFavoritesService.js';
 
 const { POST } = apiMethodConst;
 
-/** 获取用户收藏模块通信秘钥 */
-const needSecret = () => 'mAou5820.userFavorites';
+/** 获取番剧 RSS 收藏路由通信秘钥 */
+const needSecret = () => 'mAou5820.anime.favorites';
 
 /**
- * 用户 RSS 订阅收藏管理路由模块 (`/favorites/*`)
+ * 番剧 RSS 订阅收藏管理路由模块 (`/anime/favorites/*`)
  */
 export default defineRoutes({
-    basePath: '/favorites',
+    basePath: '/anime/favorites',
     defaults: {
         needSecret,
-        needAuth: authAuthenticated()
+        needAuth: authAuthenticated([NEED_AUTH_CLIENT.ANIME])
     },
 
     /**
@@ -28,8 +29,8 @@ export default defineRoutes({
         method: POST,
         callback: async (/** @type {ApiRequest} */ req) => {
             const subsIds = req.body['subsIds'];
-            const uid = req.userInfo?.id;
-            return filterUserRssFavoritesWithUid(uid, subsIds).then(data => Array.from(data).map(d => d.rssSubscribeId));
+            const uid = req.actor?.uid ?? req.userInfo?.id;
+            return filterUserRssFavoritesWithUid(uid, subsIds).then((data) => Array.from(data).map((d) => d.rssSubscribeId));
         }
     },
 
@@ -39,10 +40,10 @@ export default defineRoutes({
      */
     '/userSubscription/add': {
         method: POST,
-        preCheck: req => checkBodyKeysNotBlank(req, ['rssSubsId']),
+        preCheck: (req) => checkBodyKeysNotBlank(req, ['rssSubsId']),
         callback: (/** @type {ApiRequest} */ req) => {
             const { rssSubsId } = req.body;
-            const uid = req.userInfo?.id;
+            const uid = req.actor?.uid ?? req.userInfo?.id;
             if (Number.isInteger(uid) && Number.isInteger(rssSubsId)) {
                 return addUserFavorite(uid, rssSubsId);
             }
@@ -56,10 +57,10 @@ export default defineRoutes({
      */
     '/userSubscription/del': {
         method: POST,
-        preCheck: req => checkBodyKeysNotBlank(req, ['rssSubsId']),
+        preCheck: (req) => checkBodyKeysNotBlank(req, ['rssSubsId']),
         callback: (/** @type {ApiRequest} */ req) => {
             const { rssSubsId } = req.body;
-            const uid = req.userInfo?.id;
+            const uid = req.actor?.uid ?? req.userInfo?.id;
             if (Number.isInteger(uid) && Number.isInteger(rssSubsId)) {
                 return removeUserFavorite(uid, rssSubsId);
             }

@@ -6,7 +6,7 @@ import rssTrackerRep from "#modules/anime/repository/rss/rssTrackerRep.js";
 import subjectsRep from "#modules/anime/repository/subjectsRep.js";
 import { handleSubjectView } from "#modules/anime/service/subject/subjectService.js";
 import rssTaskRep from "#modules/anime/repository/rss/rssTaskRep.js";
-import { filterUserRssFavoritesWithUid } from "#modules/account/service/rssFavoritesService.js";
+import { filterUserRssFavoritesWithUid } from "#modules/anime/service/rssFavoritesService.js";
 import { getAnimeEpisodesProgress, getAnimeProgressList } from "#modules/anime/service/animeProgressService.js";
 import { EPISODE_STATUS } from "#modules/anime/constants/rssTaskStatusConst.js";
 import { handleCalendar } from "#utils/subjectUtil.js";
