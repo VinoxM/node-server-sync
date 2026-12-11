@@ -474,10 +474,10 @@ export default defineRoutes({
   - 三档（强管控）：`/common/getSupportedSshExecutors` 挂 `OPS_SYSTEM_READ`，`rssApi/get*Matchers`、`rssSubtitleApi/getSubtitleMatchers`、`rssFontsApi/getAll` 全部归入各自模块 `defaults` 的 `authManage(PERMISSION.ANIME_MANAGE)`，`policyManageApi/*`、`optionsManageApi/getAllOptions`、`mediaBiliveApi` 剩余 6 个接口全部收紧为 `authManage(PERMISSION.MEDIA_MANAGE)` 并收拢至模块 `defaults`；
   - 移除 [`test/routeAuthAudit.test.js`](../test/routeAuthAudit.test.js) 中的 `PHASE_2B_PENDING_ROUTES` 白名单，全站 230 条路由通过 `strict` 模式审计；将默认 `api.authAuditMode` 升级为 `'strict'`（[`authEngine.js`](../src/api/core/authEngine.js)、[`apiSchema.js`](../src/common/config/schemas/apiSchema.js)、[`docs/CONFIG_REFERENCE.md`](../docs/CONFIG_REFERENCE.md)），全套 38/38 单测通过。
 
-### Phase 4：前端权限态体验优化（后续可选）
+### Phase 4：前端权限态体验优化
 
-- [ ] **4.1 `node-manage` 菜单与按钮按权限渲染**（待联调）：依据 `/auth/myAccess` 返回的 `permissions` 隐藏无权模块与高危操作按钮。
-- [ ] **4.2 `node-media` 私密主题入口权限感知**（待联调）：依据 `permissions.includes('media:inside')` 展示私密入口与 403 引导。
+- [x] **4.1 `node-manage` 路由、菜单、Dashboard 卡片、私密主题与页内按钮按细分权限渲染**（已完成实施、`npm run build` 构建及浏览器联调实测）：详见 [`node-manage/todo/Todo-ManagePermissionUI.md`](../../node-manage/todo/Todo-ManagePermissionUI.md)。
+- [x] **4.2 `node-media` 私密主题入口权限感知**（已完成实施、`npm run build` 构建及浏览器联调实测）：依据 `hasPermission('media:inside')` 控制 `Normal / R-18` 入口与 `?t=maple` URL 恢复，详见 [`node-media/todo/Todo-InsideThemePermission.md`](../../node-media/todo/Todo-InsideThemePermission.md)。
 
 ---
 
@@ -502,3 +502,7 @@ export default defineRoutes({
   1. **扩展主体模型**：将 `ApiActorType` 扩展为 `'anonymous' | 'user' | 'pat' | 'service'`（`ApiActor` 增加 `tokenId` / `tokenName` / `scopes` 等只读审计字段）；
   2. **统一 `resolveRequestActor(req)` 解析入口**：当 `Authorization: Bearer mb_pat_...` 命中 PAT 前缀时，调用 `apiTokenService.verifyApiToken()` 校验令牌有效性与所属用户启用态，并以 **`token.scopes ∩ user.effectivePermissions`** 计算本次请求的最终生效权限集合（天然受 `patIssuable: false` 约束，禁止 PAT 染指 `USER_MANAGE` / `OPS_SYSTEM_WRITE` / `MEDIA_INSIDE` 等高危或敏感权限）；
   3. **逐步收拢双通道策略**：待外部入库脚本与内部定时脚本切换为专用最小权限 PAT（例如仅签发 `media:manage` Scope 的独立令牌）后，逐步下线 `/media/manage/videos/preCheck` 等接口上的 `authService('media-ingest')` 兼容分支，最终实现**浏览器端（JWT）、MCP 端（PAT）、自动化脚本（PAT）三端统一走 RBAC + Scope 交集治理**。
+
+### 10.2 通用一次性短效 Ticket（`POST /auth/ticket`）接入 `AuthEngine`（已实施）
+
+- 已完成：面向浏览器原生无法携带 `Authorization` Header 的场景（大文件 `<a download>` 下载/导出、原生 `EventSource` / `WebSocket` 握手），已新增 `POST /auth/ticket`（30 秒 TTL、Redis `GETDEL` 用完即焚、绑定 `purpose / target / resourceId / ip`），并在 `AuthEngine`（`allowTicket: true` / `ticketResourceId`）与实时通道准入层统一核销、实时重算 RBAC；详细设计与验证记录见 [`Todo-RealtimeChannelAuth.md`](./Todo-RealtimeChannelAuth.md) 第 3.5 节与 Phase 5。

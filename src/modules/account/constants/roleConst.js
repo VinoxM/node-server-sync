@@ -7,7 +7,11 @@ import { PERMISSION } from './permissionConst.js';
  */
 export const USER_ROLE = Object.freeze({
     ADMIN: 'admin',
-    USER: 'user'
+    USER: 'user',
+    MEDIA_INSIDE: 'media_inside',
+    ANIME_MANAGER: 'anime_manager',
+    MEDIA_MANAGER: 'media_manager',
+    OPS_VIEWER: 'ops_viewer'
 });
 
 /**
@@ -55,6 +59,71 @@ export const USER_ROLE_DEFINITIONS = Object.freeze([
         assignable: true,
         isDefault: true,
         order: 2
+    }),
+    Object.freeze({
+        role: USER_ROLE.MEDIA_INSIDE,
+        label: '私密媒体成员',
+        description: '拥有媒体库内部私密主题及对应分类资源的访问权限，可与普通用户角色叠加分配。',
+        capabilities: Object.freeze([
+            '访问媒体库内部私密主题下的视频、分类、标签与播单资源',
+            '记录个人在私密媒体主题下的收藏与观看进度'
+        ]),
+        permissions: Object.freeze([
+            PERMISSION.MEDIA_INSIDE
+        ]),
+        assignable: true,
+        isDefault: false,
+        order: 3
+    }),
+    Object.freeze({
+        role: USER_ROLE.ANIME_MANAGER,
+        label: '番剧管理员',
+        description: '负责管理番剧条目、RSS 订阅规则、字幕/剧集匹配规则与字体配置。',
+        capabilities: Object.freeze([
+            '登录 node-manage 并访问番剧管理与首页 RSS 异常状态卡片',
+            '维护番剧条目、RSS 订阅匹配规则、字幕任务与字体列表'
+        ]),
+        permissions: Object.freeze([
+            PERMISSION.ANIME_MANAGE
+        ]),
+        assignable: true,
+        isDefault: false,
+        order: 4
+    }),
+    Object.freeze({
+        role: USER_ROLE.MEDIA_MANAGER,
+        label: '媒体库管理员',
+        description: '负责管理媒体库普通资源与 Bilive 录播任务（不包含私密媒体权限，可按需与私密媒体成员角色叠加）。',
+        capabilities: Object.freeze([
+            '登录 node-manage 管理视频、播单、分类、作者、策略与媒体选项',
+            '管理 Bilive 直播间、录播文件与流同步记录，查看首页直播状态卡片'
+        ]),
+        permissions: Object.freeze([
+            PERMISSION.MEDIA_MANAGE
+        ]),
+        assignable: true,
+        isDefault: false,
+        order: 5
+    }),
+    Object.freeze({
+        role: USER_ROLE.OPS_VIEWER,
+        label: '运维只读',
+        description: '可查看系统定时任务、SSH 执行器日志流、告警通知、存储快照与局域网主机状态，不包含任何控制或修改操作。',
+        capabilities: Object.freeze([
+            '登录 node-manage 查看定时任务运行状态、SSH 执行器实时日志流与局域网主机监控卡片',
+            '查询系统通知告警与存储容量快照，支持签发只读类运维 PAT 令牌'
+        ]),
+        permissions: Object.freeze([
+            PERMISSION.MANAGE_ACCESS,
+            PERMISSION.OPS_SCHEDULE_READ,
+            PERMISSION.OPS_NOTIFICATION_READ,
+            PERMISSION.OPS_STORAGE_READ,
+            PERMISSION.OPS_SYSTEM_READ,
+            PERMISSION.ARP_READ
+        ]),
+        assignable: true,
+        isDefault: false,
+        order: 6
     })
 ]);
 
