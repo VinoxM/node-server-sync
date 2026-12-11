@@ -1,19 +1,10 @@
-import { importFolderScripts } from "#utils/importUtil.js";
-import { SSEClient } from "#core/infra/sseClient.js";
-
-/**
- * @typedef {Object} SSEChannelConfig
- * @property {string} channel - SSE 频道标识名称
- * @property {boolean} [allowPublicEntry=true] - 是否允许通过内网通用 `GET /events` 入口接入（需用户鉴权的频道应设为 false）
- * @property {(req: import('express').Request, clients: Record<string, SSEClient[]>) => boolean|Promise<boolean>} validator - 连接权限验证函数
- * @property {(client: SSEClient, query: any) => void|Promise<void>} [onConnected] - 客户端成功连接回调
- * @property {(client: SSEClient) => void} [onConfigurationRefreshed] - 配置热刷新联动回调
- * @property {(client: SSEClient) => void} [onDisconnected] - 客户端断开连接回调
- * @property {(query: any, opts: any, client: SSEClient) => boolean|Promise<boolean>} [canWrite] - 事件写入过滤判定函数
- */
+import { importFolderScripts } from '#utils/importUtil.js';
+import { SSEClient } from '#core/infra/sseClient.js';
+import { admitChannelRequest, compileChannelPolicy, createChannelError } from './channelAdmission.js';
 
 /**
  * Server-Sent Events (SSE) 服务端连接池与事件广播管理器 (单例模式)
+ * 集成共享实时通道准入管线（AuthEngine + CIDR + Secret + 业务 validator），
  * 支持频道维度与按认证 `uid` 二级索引的 $O(1)$ 定向投递，以及按条件主动关闭连接
  */
 class SSEStore {
@@ -26,54 +17,66 @@ class SSEStore {
     /** @type {Map<string, Map<number, Set<SSEClient>>>} 按频道与 uid 建立的定向投递二级索引 */
     #clientsByUid = new Map();
 
-    /** @type {Record<string, SSEChannelConfig>|null} 已加载的频道配置映射字典 */
-    #channelConfigs = null;
+    /** @type {Map<string, { config: import('#types/socketTypes.d.ts').SSEChannelConfig, compiledAuth: Readonly<Record<string, any>> }>} */
+    #channelEntries = new Map();
 
     constructor() {
     }
 
     /**
-     * 初始化注入各频道的静态路由与权限配置
-     * @param {Record<string, SSEChannelConfig>} [channelConfigs={}] - 频道配置字典
+     * 批量初始化注入各频道的静态配置（逐一预编译安全策略）
+     * @param {Record<string, import('#types/socketTypes.d.ts').SSEChannelConfig>} [channelConfigs={}]
      */
     initialize(channelConfigs = {}) {
-        this.#channelConfigs = channelConfigs;
-    }
-
-    /**
-     * 动态注册单个频道配置（便于单元测试与扩展）
-     * @param {SSEChannelConfig} channelConf
-     */
-    registerChannel(channelConf) {
-        if (!channelConf?.channel || !__isFunction(channelConf.validator)) return;
-        if (!this.#channelConfigs) {
-            this.#channelConfigs = {};
+        this.#channelEntries.clear();
+        for (const conf of Object.values(channelConfigs || {})) {
+            this.registerChannel(conf);
         }
-        this.#channelConfigs[channelConf.channel] = channelConf;
     }
 
     /**
-     * 校验请求中的 channel 是否合法并满足 validator 权限规则（支持同步/异步 validator）
-     * @param {import('express').Request} req - HTTP Request
-     * @param {{ channel?: string, publicEntry?: boolean }} [options={}]
-     * @returns {Promise<SSEChannelConfig|null>}
+     * 注册单个频道配置并在启动/注册期预编译安全策略（支持单元测试与动态扩展）
+     * @param {import('#types/socketTypes.d.ts').SSEChannelConfig} channelConf
+     * @param {{ authEngine?: import('#api/core/authEngine.js').AuthEngine, auditMode?: 'off' | 'warn' | 'strict' }} [options={}]
      */
-    async #verifyChannel(req, { channel: explicitChannel, publicEntry = false } = {}) {
+    registerChannel(channelConf, options = {}) {
+        if (!channelConf?.channel || channelConf.disabled === true) return;
+        const compiledAuth = compileChannelPolicy('sse', channelConf, options);
+        this.#channelEntries.set(channelConf.channel, {
+            config: channelConf,
+            compiledAuth
+        });
+    }
+
+    /**
+     * 查找频道条目并执行统一实时通道准入管线
+     * @param {import('express').Request} req
+     * @param {{ channel?: string, publicEntry?: boolean, authEngine?: import('#api/core/authEngine.js').AuthEngine }} [options={}]
+     * @returns {Promise<import('#types/socketTypes.d.ts').SSEChannelConfig>}
+     */
+    async #admitChannel(req, { channel: explicitChannel, publicEntry = false, authEngine } = {}) {
         const channel = typeof explicitChannel === 'string' && __isNotBlank(explicitChannel)
             ? explicitChannel.trim()
             : req.query?.channel;
         if (typeof channel !== 'string' || !__isNotBlank(channel)) {
-            return null;
+            throw createChannelError('Channel not found.', 404, -404);
         }
-        const conf = this.#channelConfigs?.[channel];
-        if (!conf) {
-            return null;
+        const entry = this.#channelEntries.get(channel);
+        if (!entry) {
+            throw createChannelError('Channel not found.', 404, -404);
         }
-        if (publicEntry && conf.allowPublicEntry === false) {
-            return null;
+        if (publicEntry && entry.config.allowPublicEntry === false) {
+            throw createChannelError('Forbidden.', 403, -403);
         }
-        const valid = await Promise.resolve(conf.validator?.(req, this.#clients));
-        return valid ? conf : null;
+        // SSE 经由 HTTP 路由接入，边缘 ipDisabledGuard 已在 Stage 1 执行，此处避免重复计数
+        await admitChannelRequest(req, entry.config, entry.compiledAuth, {
+            protocol: 'sse',
+            clients: this.#clients,
+            authEngine,
+            checkIpBlocker: false,
+            skipPreAuthenticated: !publicEntry
+        });
+        return entry.config;
     }
 
     #addToUidIndex(channel, client) {
@@ -112,38 +115,47 @@ class SSEStore {
      * 将合法的 HTTP 请求升级为 SSE 长连接，并加入到当前频道的连接池中管理
      * @param {import('express').Request} req - HTTP Request
      * @param {import('express').Response} res - HTTP Response
-     * @param {{ channel?: string, publicEntry?: boolean }} [options={}]
+     * @param {{ channel?: string, publicEntry?: boolean, authEngine?: import('#api/core/authEngine.js').AuthEngine }} [options={}]
      * @returns {Promise<SSEClient|null>}
      */
     async store(req, res, options = {}) {
-        const clients = this.#clients;
-        const channelConf = await this.#verifyChannel(req, options);
-        if (channelConf !== null) {
-            const channel = channelConf.channel;
-            const client = new SSEClient(req, res, channelConf);
-            const uname = client.getUname();
-            client.setupOnClosed(() => {
-                const index = clients[channel]?.indexOf(client) ?? -1;
-                if (index !== -1) {
-                    clients[channel]?.splice(index, 1);
-                }
-                this.#removeFromUidIndex(channel, client);
-                __log?.info?.(`[SSE] Client closed. -x-> ${channel}:${uname}`);
-            });
-            if (!clients[channel]) {
-                clients[channel] = [];
+        let channelConf;
+        try {
+            channelConf = await this.#admitChannel(req, options);
+        } catch (err) {
+            const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 600
+                ? err.status
+                : 403;
+            const safeMsg = typeof err?.msg === 'string' && err.msg.trim()
+                ? err.msg
+                : (status === 404 ? 'Channel not found.' : (status === 401 ? 'Permission denied.' : 'Channel invalid.'));
+            __log?.warn?.(`[SSE] Refused sse request (${status}): ${safeMsg}`);
+            if (res && !res.headersSent) {
+                res.status?.(status);
             }
-            clients[channel].push(client);
-            this.#addToUidIndex(channel, client);
-            __log?.info?.(`[SSE] Client connected. <== ${channel}:${uname}`);
-            return client;
+            res?.end?.(safeMsg);
+            return null;
         }
-        __log?.error?.('[SSE] Channel invalid, refuse sse request.');
-        if (res && !res.headersSent) {
-            res.status?.(403);
+
+        const clients = this.#clients;
+        const channel = channelConf.channel;
+        const client = new SSEClient(req, res, channelConf);
+        const uname = client.getUname();
+        client.setupOnClosed(() => {
+            const index = clients[channel]?.indexOf(client) ?? -1;
+            if (index !== -1) {
+                clients[channel]?.splice(index, 1);
+            }
+            this.#removeFromUidIndex(channel, client);
+            __log?.info?.(`[SSE] Client closed. -x-> ${channel}:${uname}`);
+        });
+        if (!clients[channel]) {
+            clients[channel] = [];
         }
-        res?.end?.('Channel invalid.');
-        return null;
+        clients[channel].push(client);
+        this.#addToUidIndex(channel, client);
+        __log?.info?.(`[SSE] Client connected. <== ${channel}:${uname}`);
+        return client;
     }
 
     /**
@@ -153,6 +165,18 @@ class SSEStore {
      */
     getClients(channel) {
         return Array.from(this.#clients[channel] || []);
+    }
+
+    /**
+     * 获取当前所有已注册频道的配置快照（供审计与自省使用）
+     * @returns {Array<{ channel: string, config: import('#types/socketTypes.d.ts').SSEChannelConfig, compiledAuth: Readonly<Record<string, any>> }>}
+     */
+    getRegisteredChannels() {
+        return Array.from(this.#channelEntries.entries()).map(([channel, entry]) => ({
+            channel,
+            config: entry.config,
+            compiledAuth: entry.compiledAuth
+        }));
     }
 
     /**
@@ -174,6 +198,18 @@ class SSEStore {
             client.close();
         }
         return targets.length;
+    }
+
+    /**
+     * 关闭所有频道下全部在线 SSE 连接（用于停机优雅排水）
+     * @returns {number}
+     */
+    closeAllClients() {
+        let total = 0;
+        for (const channel of Object.keys(this.#clients)) {
+            total += this.closeClients(channel, () => true);
+        }
+        return total;
     }
 
     /**
@@ -205,7 +241,7 @@ class SSEStore {
  * 将当前请求升级并存入 SSE 客户端连接池
  * @param {import('express').Request} req - HTTP Request
  * @param {import('express').Response} res - HTTP Response
- * @param {{ channel?: string, publicEntry?: boolean }} [options={}]
+ * @param {{ channel?: string, publicEntry?: boolean, authEngine?: import('#api/core/authEngine.js').AuthEngine }} [options={}]
  */
 export function storeSSE(req, res, options = {}) {
     return SSEStore.instance.store(req, res, options);
@@ -213,10 +249,11 @@ export function storeSSE(req, res, options = {}) {
 
 /**
  * 动态注册单个 SSE 频道（便于测试与扩展）
- * @param {SSEChannelConfig} channelConf
+ * @param {import('#types/socketTypes.d.ts').SSEChannelConfig} channelConf
+ * @param {{ authEngine?: import('#api/core/authEngine.js').AuthEngine, auditMode?: 'off' | 'warn' | 'strict' }} [options={}]
  */
-export function registerSSEChannel(channelConf) {
-    SSEStore.instance.registerChannel(channelConf);
+export function registerSSEChannel(channelConf, options = {}) {
+    SSEStore.instance.registerChannel(channelConf, options);
 }
 
 /**
@@ -250,18 +287,27 @@ export function closeSSEClients(channel, predicate) {
 }
 
 /**
+ * 关闭所有频道的活跃 SSE 连接
+ * @returns {number}
+ */
+export function closeAllSSEClients() {
+    return SSEStore.instance.closeAllClients();
+}
+
+/**
  * 自动扫描并加载 `@/src/api/sse` 目录下的所有 SSE 频道配置文件
  * @returns {Promise<void>}
  */
 export async function sseInitialize() {
-    const disabledSSE = Array.from(__env.get("sse.disabled", []));
+    const disabledSSE = Array.from(__env.get('sse.disabled', []));
     const configs = {};
-    return importFolderScripts("@/src/api/sse", true, (module, name) => {
+    return importFolderScripts('@/src/api/sse', true, (module, name) => {
         if (disabledSSE.includes(name)) return;
         const channelConf = module.default;
-        const { channel, validator, ...ops } = channelConf;
-        if (__isNotBlank(channel) && __isFunction(validator) && !(channel in configs)) {
-            configs[channel] = { channel, validator, ...ops };
+        if (!channelConf || channelConf.disabled === true) return;
+        const { channel } = channelConf;
+        if (__isNotBlank(channel) && !(channel in configs)) {
+            configs[channel] = channelConf;
             __log?.info?.(`[SSE] Loaded sse configuration: ${channel}`);
         }
     }).then(() => SSEStore.instance.initialize(configs));

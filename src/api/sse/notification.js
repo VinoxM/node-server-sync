@@ -5,6 +5,7 @@ import {
 } from '#modules/notification/constants/notificationConst.js';
 import { getAccessibleNotifications } from '#modules/notification/service/notificationService.js';
 import { resolveUserAccess } from '#modules/account/service/rbacService.js';
+import { authAuthenticated } from '#modules/account/utils/authPolicyUtil.js';
 import { hasAllPermissions } from '#modules/account/utils/rbacUtil.js';
 
 function parseLastIdFromRequest(req) {
@@ -33,8 +34,9 @@ function parseChannelsFromRequest(req) {
 export default defineSSEChannel({
     channel: NOTIFICATION_CHANNEL.NOTIFICATION,
     allowPublicEntry: false,
+    needAuth: authAuthenticated(),
     rawData: true,
-    validator: (req) => Boolean(req?.userInfo && Number(req.userInfo.id) > 0),
+    validator: (req) => Boolean((req?.actor?.uid ?? req?.userInfo?.id) > 0),
     onConnected: async (client) => {
         const uid = client.getUid();
         if (!uid) {

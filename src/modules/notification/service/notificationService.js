@@ -10,6 +10,7 @@ import {
 } from '../constants/notificationConst.js';
 import { normalizeNotificationLevel, safeSerializeExtra } from '../utils/notificationUtil.js';
 import { broadcastSSE, closeSSEClients } from '#modules/socket/sseStorage.js';
+import { closeWSClientsByUser } from '#modules/socket/wsStorage.js';
 import { listUserRssFavoritesBySubsIds } from '#modules/anime/service/rssFavoritesService.js';
 
 function safeParseExtra(rawExtra) {
@@ -326,9 +327,9 @@ export async function pushRssSubscription(message, createBy = 'Server') {
 }
 
 /**
- * 主动断开匹配的在线通知 SSE 连接（登出、踢设备、改密、管理员重置密码、降权失权时调用）
+ * 主动断开匹配的在线实时长连接（SSE 通知流 + 全部已认证 WebSocket 频道，登出/踢设备/改密/降权/禁用/硬删统一调用）
  * @param {{ uid?: number, clientId?: string, deviceId?: string }} filter
- * @returns {number} 实际关闭的连接数
+ * @returns {number} 实际关闭的连接总数
  */
 export function disconnectNotificationStreams({ uid, clientId, deviceId } = {}) {
     const numUid = uid !== undefined && uid !== null ? Number(uid) : null;
@@ -336,12 +337,14 @@ export function disconnectNotificationStreams({ uid, clientId, deviceId } = {}) 
     const cleanDeviceId = typeof deviceId === 'string' && deviceId.trim() ? deviceId.trim() : null;
     if (!numUid && !cleanClientId && !cleanDeviceId) return 0;
 
-    return closeSSEClients(NOTIFICATION_CHANNEL.NOTIFICATION, (client) => {
+    const sseClosed = closeSSEClients(NOTIFICATION_CHANNEL.NOTIFICATION, (client) => {
         if (numUid && client.getUid() !== numUid) return false;
         if (cleanClientId && client.getClientId() !== cleanClientId) return false;
         if (cleanDeviceId && client.getDeviceId() !== cleanDeviceId) return false;
         return true;
     });
+    const wsClosed = closeWSClientsByUser({ uid: numUid, clientId: cleanClientId, deviceId: cleanDeviceId });
+    return sseClosed + wsClosed;
 }
 
 /**

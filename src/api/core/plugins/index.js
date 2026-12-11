@@ -17,18 +17,19 @@ import { createWsUpgradePlugin } from './wsUpgradePlugin.js';
  * @returns {import('#http').HttpKernel}
  */
 export function installNodeServerPlugins(kernel, options = {}) {
+    const authEngine = options.authEngine || defaultAuthEngine;
     kernel
         .use(createTraceAndAccessPlugin())
         .use(createEnvelopeCodecPlugin())
         .use(createEdgeGuardsPlugin())
         .use(createRbacAuthPlugin({
-            authEngine: options.authEngine || defaultAuthEngine,
+            authEngine,
             auditMode: options.authAuditMode
         }))
         .use(createRouteHooksPlugin());
 
     if (Array.isArray(options.wsChannels) && options.wsChannels.length > 0) {
-        kernel.use(createWsUpgradePlugin(options.wsChannels));
+        kernel.use(createWsUpgradePlugin(options.wsChannels, { authEngine }));
     }
 
     return kernel;

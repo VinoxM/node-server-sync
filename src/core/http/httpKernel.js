@@ -70,6 +70,9 @@ export class HttpKernel {
     /** @type {Array<(httpServer: http.Server) => void>} */
     #httpServerHooks = [];
 
+    /** @type {Array<() => void | Promise<void>>} */
+    #drainingHooks = [];
+
     /**
      * @param {{
      *   port?: number,
@@ -182,6 +185,18 @@ export class HttpKernel {
         }
         if (typeof hook === 'function') {
             this.#httpServerHooks.push(hook);
+        }
+        return this;
+    }
+
+    /**
+     * 注册停机排水钩子（在 stop() 进入 draining 状态后立即触发，供 WS / SSE 等长连接插件优雅关闭连接）
+     * @param {() => void | Promise<void>} hook
+     * @returns {this}
+     */
+    onDraining(hook) {
+        if (typeof hook === 'function') {
+            this.#drainingHooks.push(hook);
         }
         return this;
     }
@@ -465,6 +480,13 @@ export class HttpKernel {
         if (this.#draining) return;
         this.#draining = true;
         this.#ready = false;
+        for (const hook of this.#drainingHooks) {
+            try {
+                await Promise.resolve(hook());
+            } catch (err) {
+                this.#logger?.error?.('[Server] Draining hook error:', err?.message || err);
+            }
+        }
         const server = this.#httpServer;
         if (!server) {
             this.#logger?.warn?.('[Server] No listening instance, skip HTTP drain.');

@@ -1,11 +1,17 @@
 import { defineSSEChannel } from '#utils/defineUtil.js';
-import { getExecutorSnapshot, SSE_EVENT } from "#core/instance/sshExecutor.js";
+import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
+import { authService } from '#modules/account/utils/authPolicyUtil.js';
+import { getExecutorSnapshot, SSE_EVENT } from '#core/instance/sshExecutor.js';
 
 /**
- * SSH 执行器实时日志与状态流推送 SSE 频道 (`?channel=executor`)
+ * SSH 执行器实时日志与状态流推送 SSE 频道 (`GET /events?channel=executor&secret=...`)
  */
 export default defineSSEChannel({
     channel: 'executor',
+    allowCIDR,
+    needSecret: () => 'mAou5820.sseEvents',
+    allowQuerySecret: true,
+    needAuth: authService('sse-executor'),
     validator: (req, clients) => {
         const query = req.query;
         const uname = query?.uname;
