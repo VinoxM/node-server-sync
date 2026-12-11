@@ -1,6 +1,6 @@
 import { definePlugin } from '#http';
 import { Tracer } from '#core/infra/tracer.js';
-import { getRequestRealIp } from '#utils/requestUtil.js';
+import { getRequestRealIp, maskSensitiveUrl } from '#utils/requestUtil.js';
 
 function formatMethod(method) {
     return ('' + method).toLocaleUpperCase().padEnd(4, ' ');
@@ -22,7 +22,7 @@ export function createTraceAndAccessPlugin() {
             const config = route?.config;
             const run = () => {
                 if (!config?.ignoreAccessPrint) {
-                    logger?.info?.(`[Request Access] [${formatMethod(req.method)}] ${req.url} From ${getRequestRealIp(req)}`);
+                    logger?.info?.(`[Request Access] [${formatMethod(req.method)}] ${maskSensitiveUrl(req.url)} From ${getRequestRealIp(req)}`);
                 }
                 return next();
             };

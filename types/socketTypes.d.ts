@@ -24,7 +24,9 @@ export interface RealtimeChannelSecurityConfig {
   allowQuerySecret?: boolean;
   /** 是否启用 TOTP 动态口令校验（兼容旧 WS 能力，默认 false） */
   totpSecret?: boolean;
-  /** 是否允许通过一次性短效 Stream Ticket 完成握手认证（Phase 5 预留，默认 false） */
+  /** 是否允许通过 `POST /auth/ticket` 签发的一次性短效 Ticket（`?ticket=...`）完成握手认证（默认 false） */
+  allowTicket?: boolean;
+  /** `allowTicket` 的兼容别名（默认 false） */
   allowStreamTicket?: boolean;
   /**
    * 声明式鉴权策略（必填，Default Deny）

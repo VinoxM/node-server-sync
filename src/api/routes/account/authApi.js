@@ -42,6 +42,7 @@ import {
     decodeAuthorization,
     verifyClient
 } from '#modules/authorization/authorizationService.js';
+import { issueAuthTicket } from '#modules/authorization/authTicketService.js';
 
 const { GET, POST } = apiMethodConst;
 const { TYPE_MULTIPART } = apiContentTypeConst;
@@ -238,6 +239,32 @@ export default defineRoutes({
                 __throwMessage('Not Found', -404, 404);
             }
             await streamUserAvatar(targetUid, req, res);
+        }
+    },
+
+    /**
+     * 签发通用一次性短效 Ticket（30 秒 TTL，Redis GETDEL 用完即焚）
+     * 适用于浏览器原生 EventSource / WebSocket 握手及 `<a download>` 原生下载/导出场景
+     * 请求体参数：{ purpose: 'sse' | 'ws' | 'http-download', target: string, resourceId?: string }
+     * 响应：{ ticket, purpose, target, resourceId, expiresIn, expiresAt }
+     */
+    '/ticket': {
+        method: POST,
+        needAuth: authAuthenticated(),
+        ignoreReturnPrint: true,
+        preCheck: req => checkBodyKeysNotBlank(req, ['purpose', 'target']),
+        callback: async (/** @type {ApiRequest} */ req) => {
+            const userInfo = req.userInfo || await decodeAuthorization(req);
+            return issueAuthTicket({
+                uid: userInfo?.id,
+                uname: userInfo?.uname,
+                clientId: userInfo?.clientId,
+                deviceId: userInfo?.deviceId,
+                purpose: req.body.purpose,
+                target: req.body.target,
+                resourceId: req.body?.resourceId,
+                ip: getRequestRealIp(req)
+            });
         }
     },
 

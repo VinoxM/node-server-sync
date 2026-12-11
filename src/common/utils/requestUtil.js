@@ -16,6 +16,16 @@ function cleanIpAddress(ip) {
 }
 
 /**
+ * 脱敏 URL 中的敏感查询参数（如 ticket / secret），避免日志泄漏一次性票据或密钥
+ * @param {string} url
+ * @returns {string}
+ */
+export function maskSensitiveUrl(url) {
+    if (typeof url !== 'string' || !url.includes('?')) return url;
+    return url.replace(/([?&](?:ticket|secret)=)[^&#]*/gi, '$1***');
+}
+
+/**
  * 获取客户端真实 IP 地址（优先解析 x-real-ip，其次 x-forwarded-for 反向代理头，最后回退到 Socket 远程地址）
  * @param {import('express').Request} req - Express 请求对象
  * @returns {string} 客户端真实 IP 地址（若无法获取则返回 'Unknown'）

@@ -233,7 +233,36 @@ req.actor.assertCan(PERMISSION.MEDIA_INSIDE)        // 未登录抛 401，无权
 
 ---
 
-## 六、常用常量速查
+## 六、一次性短效 Ticket（原生下载 / SSE / WebSocket）
+
+针对浏览器原生发起、无法携带自定义 `Authorization` Header 的请求（`new EventSource`、`new WebSocket`、`<a download>` 原生下载/导出）：
+
+1. 客户端先通过标准登录态调用 `POST /auth/ticket` 换取 30 秒有效、Redis `GETDEL` 一次即焚的随机票据：
+   - 入参：`{ purpose: 'sse' | 'ws' | 'http-download', target: string, resourceId?: string }`；
+   - `target` 对 `sse` / `ws` 为频道名（如 `'executor'`），对 `http-download` 为标准化 `routeKey`（如 `'get:/logs/export'`）或路由路径（如 `'/logs/export'`）；
+2. 目标路由或频道需显式开启 `allowTicket: true`（默认关闭，普通 JSON 接口不接受 `?ticket=`）：
+
+```js
+// HTTP 原生下载路由示例
+'/export': {
+    method: GET,
+    ignoreSecret: true, // <a download> 无法携带 secret 头
+    ignoreReturn: true,
+    needAuth: authManage(PERMISSION.OPS_SYSTEM_READ, {
+        allowTicket: true,
+        ticketResourceId: ({ requestQuery }) => requestQuery?.fileId // 可选：强绑定目标资源防越权
+    }),
+    callback: async (req, res) => {
+        // req.actor 与 req.authTicket 均已实时通过 RBAC 校验并就绪
+    }
+}
+```
+
+> **注意**：`<video>` / `<audio>` 等需反复发送 `Range` 分片请求的媒体流不适用一次即焚 Ticket，应继续使用短效预签名 URL（如 MinIO Presigned URL）。
+
+---
+
+## 七、常用常量速查
 
 ### 客户端标识（`NEED_AUTH_CLIENT`，[`authorizationConst.js`](../../common/constants/authorizationConst.js)）
 
@@ -266,7 +295,7 @@ req.actor.assertCan(PERMISSION.MEDIA_INSIDE)        // 未登录抛 401，无权
 
 ---
 
-## 七、单测与自动化审计守门
+## 八、单测与自动化审计守门
 
 ### 1. 在单元测试中读取合并后的路由配置
 因路由属性可能定义在 `defaults` 中，单元测试断言 `needAuth` / `allowCIDR` / `needSecret` 时，请使用 `#http` 导出的 `resolveRouteConfig`（与内核 `HttpKernel.addRoutes` 100% 同源）：

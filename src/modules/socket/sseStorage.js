@@ -201,6 +201,37 @@ class SSEStore {
     }
 
     /**
+     * 按用户 / 客户端 / 设备维度跨全部 SSE 频道精准踢线（与账号禁用、改密、降权、登出、踢设备联动）
+     * @param {{ uid?: number, clientId?: string, deviceId?: string }} filter
+     * @returns {number} 关闭的连接数
+     */
+    closeClientsByUser({ uid, clientId, deviceId } = {}) {
+        const numUid = uid !== undefined && uid !== null ? Number(uid) : null;
+        const cleanClientId = typeof clientId === 'string' && clientId.trim() ? clientId.trim() : null;
+        const cleanDeviceId = typeof deviceId === 'string' && deviceId.trim() ? deviceId.trim() : null;
+        if (!numUid && !cleanClientId && !cleanDeviceId) return 0;
+
+        let total = 0;
+        for (const channel of Object.keys(this.#clients)) {
+            let candidates;
+            if (numUid) {
+                const uidSet = this.#clientsByUid.get(channel)?.get(numUid);
+                candidates = uidSet ? Array.from(uidSet) : [];
+            } else {
+                candidates = this.getClients(channel);
+            }
+            for (const client of candidates) {
+                if (numUid && client.getUid() !== numUid) continue;
+                if (cleanClientId && client.getClientId() !== cleanClientId) continue;
+                if (cleanDeviceId && client.getDeviceId() !== cleanDeviceId) continue;
+                client.close();
+                total++;
+            }
+        }
+        return total;
+    }
+
+    /**
      * 关闭所有频道下全部在线 SSE 连接（用于停机优雅排水）
      * @returns {number}
      */
@@ -284,6 +315,15 @@ export function getSSEClients(channel) {
  */
 export function closeSSEClients(channel, predicate) {
     return SSEStore.instance.closeClients(channel, predicate);
+}
+
+/**
+ * 按用户 / 客户端 / 设备维度跨全部 SSE 频道精准断开连接
+ * @param {{ uid?: number, clientId?: string, deviceId?: string }} filter
+ * @returns {number}
+ */
+export function closeSSEClientsByUser(filter) {
+    return SSEStore.instance.closeClientsByUser(filter);
 }
 
 /**

@@ -3,6 +3,7 @@ import { hasAllPermissions, hasAnyRole, normalizePermissionRequirement } from '#
 import { resolveUserAccess } from '#modules/account/service/rbacService.js';
 import { touchDeviceActiveTime } from '#modules/account/service/userDeviceService.js';
 import { decodeAuthorization } from '#modules/authorization/authorizationService.js';
+import { AUTH_TICKET_PURPOSE, consumeAuthTicket } from '#modules/authorization/authTicketService.js';
 import { getRequestHost, getRequestRealIp } from '#utils/requestUtil.js';
 
 const REGISTERED_PERMISSION_SET = new Set(ALL_PERMISSION_CODES);
@@ -135,21 +136,81 @@ function validateCompiledPermissions(rawPermissions, contextLabel) {
 
 /**
  * 协议无关的实时用户主体解析器（HTTP / SSE / WebSocket / 业务层共享）
- * - 解析 JWT/Session 并通过 resolveUserAccess() 实时加载存在性、启用态、角色与展开权限；
+ * - 默认解析 Authorization Bearer Token；当策略显式允许 `ticketAuth.enabled` 且请求未带 Authorization 头但携带 `?ticket=` 时，
+ *   通过一次性短效票据原子核销（GETDEL）还原基础身份，并同样走 `resolveUserAccess()` 实时加载账号启用态与最新 RBAC 权限；
  * - optional=true 时，无有效认证凭据回落为 ANONYMOUS_ACTOR；但若持有效凭据且账号已禁用，仍拒绝 403。
  * @param {import('#types/routeTypes.d.ts').ApiRequest} req
- * @param {{ optional?: boolean, touchDevice?: boolean }} [options={}]
+ * @param {{
+ *   optional?: boolean,
+ *   touchDevice?: boolean,
+ *   ticketAuth?: {
+ *     enabled?: boolean,
+ *     expectedPurpose?: 'sse' | 'ws' | 'http-download',
+ *     expectedTarget?: string,
+ *     expectedRouteKey?: string,
+ *     expectedRoutePath?: string,
+ *     isPathRegex?: boolean,
+ *     reqPath?: string,
+ *     expectedResourceId?: string | number | null,
+ *     realIp?: string,
+ *     cache?: { resolved?: boolean, userInfo?: any, ticketMeta?: any, error?: any }
+ *   } | null
+ * }} [options={}]
  * @returns {Promise<import('#types/routeTypes.d.ts').ApiActor>}
  */
-export async function resolveRequestActor(req, { optional = false, touchDevice = false } = {}) {
+export async function resolveRequestActor(req, { optional = false, touchDevice = false, ticketAuth = null } = {}) {
     let rawUserInfo = null;
-    try {
-        rawUserInfo = await decodeAuthorization(req);
-    } catch (err) {
-        if (optional) {
-            return ANONYMOUS_ACTOR;
+    let ticketMeta = null;
+    const hasAuthHeader = typeof req?.headers?.authorization === 'string' && req.headers.authorization.trim().length > 0;
+    const rawQueryTicket = typeof req?.query?.ticket === 'string' ? req.query.ticket.trim() : '';
+
+    if (!hasAuthHeader && ticketAuth?.enabled && rawQueryTicket) {
+        const cache = ticketAuth.cache;
+        try {
+            if (cache?.resolved) {
+                if (cache.error) {
+                    throw cache.error;
+                }
+                rawUserInfo = cache.userInfo;
+                ticketMeta = cache.ticketMeta;
+            } else {
+                const consumed = await consumeAuthTicket(rawQueryTicket, {
+                    expectedPurpose: ticketAuth.expectedPurpose || AUTH_TICKET_PURPOSE.HTTP_DOWNLOAD,
+                    expectedTarget: ticketAuth.expectedTarget,
+                    expectedRouteKey: ticketAuth.expectedRouteKey,
+                    expectedRoutePath: ticketAuth.expectedRoutePath,
+                    isPathRegex: ticketAuth.isPathRegex,
+                    reqPath: ticketAuth.reqPath,
+                    expectedResourceId: ticketAuth.expectedResourceId,
+                    realIp: ticketAuth.realIp
+                });
+                rawUserInfo = consumed.userInfo;
+                ticketMeta = consumed.ticketMeta;
+                if (cache) {
+                    cache.resolved = true;
+                    cache.userInfo = rawUserInfo;
+                    cache.ticketMeta = ticketMeta;
+                }
+            }
+        } catch (err) {
+            if (cache && !cache.resolved) {
+                cache.resolved = true;
+                cache.error = err;
+            }
+            if (optional) {
+                return ANONYMOUS_ACTOR;
+            }
+            throw err;
         }
-        throw err;
+    } else {
+        try {
+            rawUserInfo = await decodeAuthorization(req);
+        } catch (err) {
+            if (optional) {
+                return ANONYMOUS_ACTOR;
+            }
+            throw err;
+        }
     }
 
     if (!rawUserInfo) {
@@ -182,6 +243,10 @@ export async function resolveRequestActor(req, { optional = false, touchDevice =
         permissions: access.permissions
     };
 
+    if (ticketMeta && req && typeof req === 'object') {
+        req.authTicket = ticketMeta;
+    }
+
     if (touchDevice && enrichedUserInfo.deviceId) {
         touchDeviceActiveTime(enrichedUserInfo.id, enrichedUserInfo.deviceId, {
             clientId: enrichedUserInfo.clientId,
@@ -212,7 +277,9 @@ function compileSinglePolicy(rawPolicy, routeLabel) {
             optionalWhenSkipped: true,
             verify: null,
             serviceName: null,
-            serviceCheck: null
+            serviceCheck: null,
+            allowTicket: false,
+            ticketResourceId: null
         });
     }
 
@@ -257,6 +324,8 @@ function compileSinglePolicy(rawPolicy, routeLabel) {
     const verify = typeof rawPolicy.verify === 'function' ? rawPolicy.verify : null;
     const serviceCheck = typeof rawPolicy.serviceCheck === 'function' ? rawPolicy.serviceCheck : null;
     const optionalWhenSkipped = rawPolicy.optionalWhenSkipped !== false;
+    const allowTicket = Boolean(rawPolicy.allowTicket);
+    const ticketResourceId = typeof rawPolicy.ticketResourceId === 'function' ? rawPolicy.ticketResourceId : null;
 
     const hasLegacyRequiredSignal = clients.length > 0
         || permissions.length > 0
@@ -285,7 +354,9 @@ function compileSinglePolicy(rawPolicy, routeLabel) {
         optionalWhenSkipped,
         verify,
         serviceName: mode === 'service' ? (rawPolicy.serviceName || 'internal-service') : null,
-        serviceCheck
+        serviceCheck,
+        allowTicket,
+        ticketResourceId
     });
 }
 
@@ -407,13 +478,41 @@ export class AuthEngine {
                 optionalWhenSkipped: true,
                 verify: null,
                 serviceName: null,
-                serviceCheck: null
+                serviceCheck: null,
+                allowTicket: false,
+                ticketResourceId: null
             });
         }
 
         const compiled = compileSinglePolicy(rawPolicy, routeKey);
         auditCompiledRoutePolicy(routeKey, compiled, routeConfig, auditMode, privilegedClientSet);
         return compiled;
+    }
+
+    /**
+     * 构造当前策略节点的 Ticket 核销上下文（仅当路由策略或通道配置显式开启 allowTicket 时激活）
+     * @param {import('#types/routeTypes.d.ts').ApiRequest} req
+     * @param {Readonly<Record<string, any>>} compiled
+     * @param {import('#types/routeTypes.d.ts').ApiAuthRequestContext} authReqCtx
+     * @param {import('#types/routeTypes.d.ts').ApiRouteConfig} routeConfig
+     * @param {Record<string, any>} authContext
+     * @param {Record<string, any>} ticketCache
+     */
+    #buildTicketAuthOption(req, compiled, authReqCtx, routeConfig, authContext, ticketCache) {
+        const enabled = Boolean(compiled?.allowTicket || authContext?.allowTicket);
+        if (!enabled) return null;
+        return {
+            enabled: true,
+            expectedPurpose: authContext?.protocol || AUTH_TICKET_PURPOSE.HTTP_DOWNLOAD,
+            expectedTarget: authContext?.target,
+            expectedRouteKey: authContext?.routeKey,
+            expectedRoutePath: authContext?.routePath || routeConfig?.routePath,
+            isPathRegex: Boolean(routeConfig?.pathRegex),
+            reqPath: req?.path,
+            expectedResourceId: compiled?.ticketResourceId ? compiled.ticketResourceId(authReqCtx) : undefined,
+            realIp: authReqCtx.realIp,
+            cache: ticketCache
+        };
     }
 
     /**
@@ -424,17 +523,21 @@ export class AuthEngine {
      * @param {import('#types/routeTypes.d.ts').ApiRouteConfig} routeConfig
      * @param {{ touchDevice?: boolean }} [options={}]
      * @param {{ userIdentified?: boolean } | null} [evalState=null]
+     * @param {Record<string, any>} [authContext={}]
+     * @param {Record<string, any>} [ticketCache={}]
      * @returns {Promise<import('#types/routeTypes.d.ts').ApiActor>}
      */
-    async #evaluateSingle(req, compiled, authReqCtx, routeConfig, options = {}, evalState = null) {
+    async #evaluateSingle(req, compiled, authReqCtx, routeConfig, options = {}, evalState = null, authContext = {}, ticketCache = {}) {
         const { mode } = compiled;
 
         if (mode === 'public') {
             return ANONYMOUS_ACTOR;
         }
 
+        const ticketAuth = this.#buildTicketAuthOption(req, compiled, authReqCtx, routeConfig, authContext, ticketCache);
+
         if (mode === 'optional') {
-            const actor = await resolveRequestActor(req, { optional: true, touchDevice: options.touchDevice });
+            const actor = await resolveRequestActor(req, { optional: true, touchDevice: options.touchDevice, ticketAuth });
             if (actor.isUser && compiled.clients.length > 0 && !compiled.clients.includes(actor.clientId)) {
                 return ANONYMOUS_ACTOR;
             }
@@ -457,12 +560,12 @@ export class AuthEngine {
         // mode === 'required'
         if (compiled.when && !compiled.when(authReqCtx)) {
             if (compiled.optionalWhenSkipped) {
-                return resolveRequestActor(req, { optional: true, touchDevice: false });
+                return resolveRequestActor(req, { optional: true, touchDevice: false, ticketAuth });
             }
             return ANONYMOUS_ACTOR;
         }
 
-        const actor = await resolveRequestActor(req, { optional: false, touchDevice: false });
+        const actor = await resolveRequestActor(req, { optional: false, touchDevice: false, ticketAuth });
         if (evalState) {
             evalState.userIdentified = true;
         }
@@ -527,15 +630,23 @@ export class AuthEngine {
      * @param {import('#types/routeTypes.d.ts').ApiRequest} req
      * @param {Readonly<Record<string, any>>} compiledPolicy
      * @param {import('#types/routeTypes.d.ts').ApiRouteConfig} [routeConfig={}]
+     * @param {{
+     *   protocol?: 'sse' | 'ws' | 'http-download',
+     *   target?: string,
+     *   routeKey?: string,
+     *   routePath?: string,
+     *   allowTicket?: boolean
+     * }} [authContext={}]
      * @returns {Promise<import('#types/routeTypes.d.ts').ApiActor>}
      */
-    async authenticateAndAuthorize(req, compiledPolicy, routeConfig = {}) {
+    async authenticateAndAuthorize(req, compiledPolicy, routeConfig = {}, authContext = {}) {
         const policy = compiledPolicy || this.compileRouteAuth(routeConfig?.routePath || 'ad-hoc', routeConfig, { auditMode: 'off' });
         if (policy.kind === 'single' && policy.mode === 'public') {
             req.actor = ANONYMOUS_ACTOR;
             return ANONYMOUS_ACTOR;
         }
         const authReqCtx = createAuthRequestContext(req);
+        const ticketCache = {};
 
         let actor = ANONYMOUS_ACTOR;
         if (policy.kind === 'anyOf') {
@@ -550,7 +661,7 @@ export class AuthEngine {
                 }
                 const evalState = { userIdentified: false };
                 try {
-                    actor = await this.#evaluateSingle(req, branch, authReqCtx, routeConfig, { touchDevice: true }, evalState);
+                    actor = await this.#evaluateSingle(req, branch, authReqCtx, routeConfig, { touchDevice: true }, evalState, authContext, ticketCache);
                     matched = true;
                     break;
                 } catch (err) {
@@ -567,7 +678,7 @@ export class AuthEngine {
                 throw bestError || new Error('Permission denied.');
             }
         } else {
-            actor = await this.#evaluateSingle(req, policy, authReqCtx, routeConfig, { touchDevice: true });
+            actor = await this.#evaluateSingle(req, policy, authReqCtx, routeConfig, { touchDevice: true }, null, authContext, ticketCache);
         }
 
         req.actor = actor;

@@ -203,6 +203,24 @@ export class RedisClient {
     }
 
     /**
+     * 原子获取并删除指定 String 键的值 (GETDEL，适用于一次性短效票据防重放)
+     * 兼容 Redis < 6.2（自动回退至原子 Lua GET + DEL）
+     * @param {string} key - 键名
+     * @returns {Promise<RedisResult<string|null>>} 键对应的值，若不存在则为 null
+     */
+    async getDel(key) {
+        return this.#tryCheckKeyAndExecute(key, async () => {
+            if (typeof this.#client.getDel === 'function') {
+                return this.#client.getDel(key);
+            }
+            return this.#client.eval(
+                "local v = redis.call('GET', KEYS[1]); if v then redis.call('DEL', KEYS[1]); end; return v",
+                { keys: [key], arguments: [] }
+            );
+        });
+    }
+
+    /**
      * 设置指定 String 键的值（支持设置过期时间）
      * @param {string} key - 键名
      * @param {string|number} value - 待设置的值

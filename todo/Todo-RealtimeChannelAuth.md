@@ -164,20 +164,25 @@ export interface RealtimeChannelSecurityConfig {
 
 ---
 
-### 3.5 可选扩展：一次性短效 Stream Ticket（浏览器原生 `EventSource` / `WebSocket` RBAC 认证）
+### 3.5 后续演进：通用一次性短效 Ticket（`POST /auth/ticket`，覆盖 SSE / WebSocket / HTTP 原生下载）
 
-针对浏览器原生 `new EventSource(url)` 与 `new WebSocket(url)` 无法携带 `Authorization` Header 的协议限制，提供统一的短效票据机制：
+针对浏览器原生发起、**无法携带自定义 `Authorization` / `client-id` Header** 的各类请求（`new EventSource`、`new WebSocket`、`<a download>` 大文件原生下载/导出、`<iframe>` 受控预览等），将原 `stream-ticket` 思路泛化为全站统一的短效票据机制：
 
-1. **签发接口**：`POST /auth/stream-ticket`（`needAuth: authAuthenticated()`）：
-   - 入参：`{ protocol: 'sse' | 'ws', channel: string }`；
-   - 后端校验目标频道存在且当前 `req.actor` 满足该频道的基础权限（或签发时仅绑定主体，握手时再由 `AuthEngine` 实时重算 RBAC，**推荐后者**确保即刻感知降权/禁用）；
-   - 生成 32 字节 `crypto.randomBytes(32).toString('hex')` 随机票据，写入 Redis Key `stream:ticket:<ticket>`，TTL **30 秒**，载荷：`{ uid, uname, clientId, deviceId, protocol, channel, ip }`。
-2. **握手消费**：
-   - 浏览器以 `?ticket=<ticket>` 建连；
-   - `channelAdmission.js` 使用 Redis 原子 `GETDEL` 取出并立即销毁票据（防重放），核对 `protocol` 与 `channel` 一致后还原 `req.userInfo`，交由 `AuthEngine` 实时走 `resolveUserAccess()` 与完整 RBAC 校验。
-3. **收益**：
+1. **适用与禁用边界**：
+   - **适用（一次性单用，Redis `GETDEL`）**：WebSocket 握手、原生 `EventSource` 建连、大文件原生下载/导出（流式落盘不爆内存）、一次性受控跳转；
+   - **不适用 `GETDEL` 一次即焚**：`<video>` / `<audio>` 分片拖动播放（连续发送多次 `Range: bytes=...`）与多图并发加载，此类场景应继续使用短效预签名 URL（如 MinIO Presigned URL 或绑定 `resourceId` 的 HMAC 签名链接）；
+   - **无需使用**：常规 `fetch` / `axios` JSON 接口直接携带 `Authorization` Header 即可。
+2. **统一签发接口**：`POST /auth/ticket`（`needAuth: authAuthenticated()`，`ignoreReturnPrint: true`）：
+   - 入参：`{ purpose: 'sse' | 'ws' | 'http-download', target: string, resourceId?: string }`（`target` 为频道名或标准化 `routeKey`）；
+   - 生成 32 字节 `crypto.randomBytes(32).toString('hex')` 随机票据，写入 Redis Key `auth:ticket:<ticket>`，TTL **30 秒**；
+   - 载荷强绑定 `{ uid, uname, clientId, deviceId, purpose, target, resourceId, ip }`（仅存身份与作用域，**不缓存旧权限**）。
+3. **三协议统一原子消费与实时 RBAC 校验**：
+   - **SSE / WebSocket**：`channelAdmission.js` 在频道配置 `allowStreamTicket: true`（或 `allowTicket: true`）且携带 `?ticket=` 时执行 Redis 原子 `GETDEL`，核对 `purpose` 与 `target === channel` 一致后还原 `req.userInfo`，交由 `AuthEngine` 实时走 `resolveUserAccess()` 与完整 RBAC 校验；
+   - **HTTP 原生下载/导出路由**：路由声明 `needAuth: authManage(PERMISSION.XXX, { allowTicket: true })`（同时配 `ignoreSecret: true`），`AuthEngine` 识别 `?ticket=` 后执行同一套原子 `GETDEL` + `purpose === 'http-download'` + `target === routeKey` 核对并注入 `req.actor`（可选比对 `resourceId` 与请求参数防跨资源越权）；
+   - **前端断线重连规范**：`EventSource` / `WebSocket` 断线时须先 `close()` 关闭旧实例并重新调 `POST /auth/ticket` 换取新票据（避免原生拿已销毁旧票据死循环触发 `401`）。
+4. **收益**：
    - 长效 JWT 永不进入 URL Query、浏览器历史或反向代理访问日志；
-   - 浏览器端 `EventSource` 与 `WebSocket` 同时获得与 HTTP 接口完全一致的 RBAC + `clientId` + `deviceId` + 实时账号状态校验能力。
+   - HTTP 下载/导出、SSE、WebSocket 三类浏览器原生请求 100% 复用同一套签发接口、`GETDEL` 防重放与 `AuthEngine` 实时 RBAC 治理。
 
 ---
 
@@ -217,14 +222,26 @@ export interface RealtimeChannelSecurityConfig {
   - WebSocket `upgrade` 阶段拒绝返回 `401 / 403 / 404`（不升 `101`）、畸形 `Host` 防护、合法连接升 `101` 并注入 `client.getActor()`、按 `uid` 定向推送与精准踢线（`4001`）、停机 `1001` 关闭；
   - 回归通过 [`test/notificationSse.test.js`](../test/notificationSse.test.js)、[`test/httpKernelIsolation.test.js`](../test/httpKernelIsolation.test.js) 及全套 **40 / 40** 隔离单测。
 
-### Phase 5：Stream Ticket 与前端 `SSHExecutor` 加固（后续可选 / 跨仓联调）
-- [ ] **5.1 实现一次性 Stream Ticket**（待确认后实施）：新增 `POST /auth/stream-ticket`（Redis 30s `GETDEL`），在 `channelAdmission.js` 支持 `?ticket=` 还原主体并走 `AuthEngine` 实时鉴权。
-- [ ] **5.2 `node-manage` SSH 执行器升级**（待跨仓联调）：[`SSHExecutor.vue`](../../node-manage/src/components/SSHExecutor.vue) 切换为 Stream Ticket 或 `fetch` POST 流接入，[`executor.js`](../src/api/sse/executor.js) 同步收紧为 `authManage(PERMISSION.OPS_SYSTEM_READ)`。
+### Phase 5：通用一次性 Ticket 与前端 `SSHExecutor` 加固（跨仓联调）
+> 兄弟前端仓清单见 [`node-manage/todo/Todo-RealtimeChannelAuth.md`](../../node-manage/todo/Todo-RealtimeChannelAuth.md)。
+
+- [x] **5.1 实现通用一次性短效 Ticket（`POST /auth/ticket`）**：
+  - 在 [`redisDB.js`](../src/core/database/redisDB.js) 新增原子 `getDel(key)`（兼容旧版 Redis 自动回退 Lua `GET+DEL`）；
+  - 新增 [`authTicketService.js`](../src/modules/authorization/authTicketService.js) 实现 `issueAuthTicket` / `consumeAuthTicket`（Redis `auth:ticket:<hex>`，30s TTL，绑定 `uid / uname / clientId / deviceId / purpose / target / resourceId / ip`，Redis 熔断/单测自动降级内存原子 pop），并在 [`authApi.js`](../src/api/routes/account/authApi.js) 暴露 `POST /auth/ticket`（`authAuthenticated()` + `ignoreReturnPrint: true`）；
+  - 接入 [`authEngine.js`](../src/api/core/authEngine.js)（`allowTicket: true`、`ticketResourceId`、单请求 `anyOf` 防重复消费、`req.authTicket`）、[`rbacAuthPlugin.js`](../src/api/core/plugins/rbacAuthPlugin.js)（HTTP `http-download`）与 [`channelAdmission.js`](../src/modules/socket/channelAdmission.js)（SSE / WS）；
+  - 在 [`requestUtil.js`](../src/common/utils/requestUtil.js) 新增 `maskSensitiveUrl` 并在 [`traceAndAccessPlugin.js`](../src/api/core/plugins/traceAndAccessPlugin.js) / [`envelopeCodecPlugin.js`](../src/api/core/plugins/envelopeCodecPlugin.js) 脱敏日志中的 `?ticket=` / `?secret=`；
+  - 在 [`sseStorage.js`](../src/modules/socket/sseStorage.js) 新增 `closeSSEClientsByUser` 并在 [`notificationService.js`](../src/modules/notification/service/notificationService.js) 的 `disconnectNotificationStreams` 统一联动，实现账号禁用/登出/降权同步切断 `executor` 等全部用户态 SSE 流；
+  - 更新 [`routeTypes.d.ts`](../types/routeTypes.d.ts)、[`socketTypes.d.ts`](../types/socketTypes.d.ts) 与 [`src/api/routes/README.md`](../src/api/routes/README.md)。
+- [x] **5.2 收紧 `executor` SSE 频道与升级 `node-manage` `SSHExecutor`**：
+  - [`executor.js`](../src/api/sse/executor.js) 彻底移除 `needSecret` / `allowQuerySecret`（`mAou5820.sseEvents`），收紧为 `authManage(PERMISSION.OPS_SYSTEM_READ, { allowTicket: true, ticketResourceId: ({ requestQuery }) => requestQuery?.label })` 并修复多标签页并发连接的 `query.uname` 去重；
+  - `node-manage` 同步升级 [`authorizationService.js`](../../node-manage/src/api/authorizationService.js)（新增 `issueTicket`）与 [`SSHExecutor.vue`](../../node-manage/src/components/SSHExecutor.vue)（切换为 `POST /auth/ticket` 换票、`onerror` 立即 `close()` 并重申新票、清理定时器与竞态防护），`npm run build` 构建通过；
+  - 扩展 [`test/realtimeChannelAuth.test.js`](../test/realtimeChannelAuth.test.js) 覆盖 `POST /auth/ticket`、TTL 过期、IP 核对、SSE/WS/HTTP 下载三协议 Ticket 鉴权、`GETDEL` 防重放、禁用用户实时吊销与 `executor` 踢线，全套 **40 / 40** 单测通过。
+- [x] **5.3 浏览器实测联调验证**：已在 `node-manage` 登录后实测 `/sshExecutor` 页面，实时日志流接入、换票及权限收敛均符合预期。
 
 ---
 
 ## 六、已确认决策记录
 
 1. **`POST /events/notification` 保持独立路由**：保留 `POST /events/notification` 向后兼容（上游路由层已认证时不重复鉴权），与 `GET /events` 基座共享 `SSEStore` 同一套准入与编译体系。
-2. **分期实施范围**：优先实施 **Phase 1 ~ Phase 4**（SSE/WS 统一准入底座、握手前置拦截、`HttpKernel.onDraining` 停机 `1001`、账号生命周期统一踢线与三协议审计守门）；**Phase 5（一次性 Stream Ticket 与 `SSHExecutor.vue` 跨仓升级）暂不实施**，留作后续演进项。
-3. **当前状态**：**Phase 1 ~ Phase 4 已全部实施并通过全量自动化回归验证（40 / 40）**，Phase 5 保留作后续演进。
+2. **通用一次性短效 Ticket（Phase 5）**：扩展为统一 `POST /auth/ticket` 机制（覆盖 SSE / WebSocket / HTTP 原生下载，与 `<video>` Range 预签名 URL 明确分工），同步完成 `executor` 频道 RBAC 收紧与 `node-manage` `SSHExecutor.vue` 跨仓升级。
+3. **当前状态**：**Phase 1 ~ Phase 5 全部实施完成，全量自动化测试（40 / 40）、`node-manage` 构建及浏览器 `/sshExecutor` 联调实测均已通过**。

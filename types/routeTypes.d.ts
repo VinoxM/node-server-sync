@@ -34,12 +34,22 @@ export interface ApiActor {
   assertCan: (permissions: string | ReadonlyArray<string>, msg?: string) => void;
 }
 
+/** 一次性短效票据核销元数据（仅通过 ?ticket= 完成鉴权时挂载至 req.authTicket） */
+export interface ApiAuthTicketMeta {
+  readonly purpose: 'sse' | 'ws' | 'http-download';
+  readonly target: string;
+  readonly resourceId: string | null;
+  readonly issuedAt: number;
+  readonly ip: string | null;
+}
+
 /**
  * API 统一请求对象（扩展自 Express.Request，包含 actor 与兼容的 userInfo 鉴权载荷）
  */
 export interface ApiRequest extends Request {
   actor?: ApiActor;
   userInfo?: UserInfo;
+  authTicket?: ApiAuthTicketMeta;
   [key: string]: any;
 }
 
@@ -106,6 +116,10 @@ export interface ApiNeedAuthConfig {
   conditionalPermissions?: ReadonlyArray<ApiConditionalPermission>;
   /** 鉴权后权限校验（可选）：返回 false 时拒绝并返回 401（亦可主动抛出 403 业务异常） */
   verify?: (ctx: ApiAuthVerifyContext) => boolean | Promise<boolean>;
+  /** 是否允许通过 `POST /auth/ticket` 签发的一次性短效票据（`?ticket=...`）完成认证，默认 false */
+  allowTicket?: boolean;
+  /** 可选资源 ID 提取器：开启 allowTicket 且返回非空值时，强制校验 ticket.resourceId 一致（防跨资源越权） */
+  ticketResourceId?: (ctx: ApiAuthRequestContext) => string | number | null | undefined;
 }
 
 export interface ApiRouteConfig {

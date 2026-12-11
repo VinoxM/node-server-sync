@@ -1,6 +1,6 @@
 import { definePlugin } from '#http';
 import { Tracer } from '#core/infra/tracer.js';
-import { getRequestRealIp } from '#utils/requestUtil.js';
+import { getRequestRealIp, maskSensitiveUrl } from '#utils/requestUtil.js';
 
 function formatMethod(method) {
     return ('' + method).toLocaleUpperCase().padEnd(4, ' ');
@@ -35,7 +35,7 @@ export const nodeServerResponseEncoder = Object.freeze({
             res.send(result);
             printParams.push('[Request Return]');
         }
-        printParams.push(`[${formatMethod(req.method)}]`, req.url);
+        printParams.push(`[${formatMethod(req.method)}]`, maskSensitiveUrl(req.url));
         if (config?.printResponse) {
             printParams.push('==>', result);
         }
@@ -51,8 +51,9 @@ export const nodeServerResponseEncoder = Object.freeze({
 export const nodeServerExceptionResolver = Object.freeze({
     resolve(ex, { req, res, route, logger }) {
         Tracer.clearStreamHeartbeat();
+        const safeUrl = maskSensitiveUrl(req.url);
         if (!route && ex?.code === -404) {
-            logger?.info?.(`[Request Access] [${formatMethod(req.method)}] ${req.url} From ${getRequestRealIp(req)}`);
+            logger?.info?.(`[Request Access] [${formatMethod(req.method)}] ${safeUrl} From ${getRequestRealIp(req)}`);
         }
         if (ex instanceof Error) {
             logger?.error?.(`[Request Error] Message: ${ex.msg || ex.message} ${ex.error ? `Cause: ${ex.error.message}` : ''}`, ex);
@@ -69,15 +70,15 @@ export const nodeServerExceptionResolver = Object.freeze({
             status = ex.status;
         }
         if (res.destroyed || res.writableEnded) {
-            logger?.info?.(`[Request Destroyed] [${formatMethod(req.method)}] ${req.url} ==x `, resultObj);
+            logger?.info?.(`[Request Destroyed] [${formatMethod(req.method)}] ${safeUrl} ==x `, resultObj);
         } else if (res.headersSent) {
             Tracer.tryStreamMessage(resultObj, 'done');
             res.end();
-            logger?.info?.(`[Request StreamEnd] [${formatMethod(req.method)}] ${req.url} ==x `, resultObj);
+            logger?.info?.(`[Request StreamEnd] [${formatMethod(req.method)}] ${safeUrl} ==x `, resultObj);
         } else {
             res.status(status);
             res.send(resultObj);
-            logger?.info?.(`[Request Return] [${formatMethod(req.method)}] ${req.url} ==x ${status}:`, resultObj);
+            logger?.info?.(`[Request Return] [${formatMethod(req.method)}] ${safeUrl} ==x ${status}:`, resultObj);
         }
     }
 });

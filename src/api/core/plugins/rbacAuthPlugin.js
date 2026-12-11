@@ -23,7 +23,11 @@ export function createRbacAuthGuard(authEngine = defaultAuthEngine, options = {}
                     req.actor = ANONYMOUS_ACTOR;
                 };
             }
-            return (req) => authEngine.authenticateAndAuthorize(req, compiledAuth, config);
+            return (req) => authEngine.authenticateAndAuthorize(req, compiledAuth, config, {
+                protocol: 'http-download',
+                routeKey: uniqueKey,
+                routePath: config.routePath
+            });
         }
     });
 }

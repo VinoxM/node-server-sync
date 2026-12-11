@@ -9,7 +9,7 @@ import {
     NOTIFICATION_SCOPE_TYPE
 } from '../constants/notificationConst.js';
 import { normalizeNotificationLevel, safeSerializeExtra } from '../utils/notificationUtil.js';
-import { broadcastSSE, closeSSEClients } from '#modules/socket/sseStorage.js';
+import { broadcastSSE, closeSSEClientsByUser } from '#modules/socket/sseStorage.js';
 import { closeWSClientsByUser } from '#modules/socket/wsStorage.js';
 import { listUserRssFavoritesBySubsIds } from '#modules/anime/service/rssFavoritesService.js';
 
@@ -337,12 +337,7 @@ export function disconnectNotificationStreams({ uid, clientId, deviceId } = {}) 
     const cleanDeviceId = typeof deviceId === 'string' && deviceId.trim() ? deviceId.trim() : null;
     if (!numUid && !cleanClientId && !cleanDeviceId) return 0;
 
-    const sseClosed = closeSSEClients(NOTIFICATION_CHANNEL.NOTIFICATION, (client) => {
-        if (numUid && client.getUid() !== numUid) return false;
-        if (cleanClientId && client.getClientId() !== cleanClientId) return false;
-        if (cleanDeviceId && client.getDeviceId() !== cleanDeviceId) return false;
-        return true;
-    });
+    const sseClosed = closeSSEClientsByUser({ uid: numUid, clientId: cleanClientId, deviceId: cleanDeviceId });
     const wsClosed = closeWSClientsByUser({ uid: numUid, clientId: cleanClientId, deviceId: cleanDeviceId });
     return sseClosed + wsClosed;
 }

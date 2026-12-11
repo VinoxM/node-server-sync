@@ -204,8 +204,12 @@ export async function admitChannelRequest(req, channelConf, compiledPolicy, opti
         // 4. 通信密钥校验
         verifyChannelSecret(req, channelConf);
 
-        // 5. AuthEngine 统一 RBAC 鉴权与 req.actor / req.userInfo 注入
-        await authEngine.authenticateAndAuthorize(req, compiledPolicy, channelConf);
+        // 5. AuthEngine 统一 RBAC 鉴权与 req.actor / req.userInfo 注入（支持一次性短效 Ticket）
+        await authEngine.authenticateAndAuthorize(req, compiledPolicy, channelConf, {
+            protocol,
+            target: channelConf?.channel,
+            allowTicket: Boolean(channelConf?.allowTicket || channelConf?.allowStreamTicket)
+        });
     }
 
     // 6. 频道业务 validator 校验
