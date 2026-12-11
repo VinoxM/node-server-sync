@@ -9,7 +9,7 @@
 ## 一、核心原则
 
 1. **Default Deny（显式声明）**：每条有效路由（合并模块级 `defaults` 后）**必须显式声明 `needAuth`**，禁止留空（`undefined`）。公开接口也要写 `authPublic()`，机器回调要写 `authService(...)`。
-2. **启动期 Fail-Fast**：所有权限码在模块加载与服务启动期即校验是否存在于 `ALL_PERMISSION_CODES` 中；拼写错误或误传通配符 `'*'` 会直接抛错阻断启动。
+2. **启动期 Fail-Fast**：`AuthEngine.compileRouteAuth()` 在启动期（默认 `api.authAuditMode: 'strict'`）自动校验所有权限码合法性（禁通配符 `'*'`）、所有在 `CLIENT_REQUIRED_PERMISSIONS` 中注册的特权客户端必带细粒度权限以及 `service` 通道必配防护，任一违规即直接阻断启动。
 3. **两层鉴权分离**：
    - **路由层（`needAuth` — 防 BFLA 功能越权）**：判断来访者有没有资格调用该接口；
    - **业务层（`req.actor` — 防 BOLA 对象越权）**：查询到具体资源（如某条私密视频、某人的数据）后，基于 `req.actor` 断言归属权或细粒度权限，**不要再手写 `decodeAuthorization(req)`**。
@@ -145,7 +145,7 @@ needAuth: authManage(PERMISSION.USER_MANAGE, {
     roles: [USER_ROLE.ADMIN]
 })
 ```
-- **硬约束**：凡 `clients` 包含 `NEED_AUTH_CLIENT.MANAGE` 的路由，必须显式声明非空 `permissions` 或 `conditionalPermissions`；禁止传入 `PERMISSION.ALL ('*')`。
+- **硬约束**：凡 `mode === 'required'` 且 `clients` 包含 `CLIENT_REQUIRED_PERMISSIONS` 中特权客户端（如 `NEED_AUTH_CLIENT.MANAGE`）的路由，必须显式声明非空 `permissions` 或 `conditionalPermissions`；禁止传入 `PERMISSION.ALL ('*')`。
 
 ### 6. `authPermission(clients, permissions, extra?)` — 跨端 / 非后台细粒度权限
 ```js

@@ -290,20 +290,103 @@ function compileSinglePolicy(rawPolicy, routeLabel) {
 }
 
 /**
+ * 扁平收集编译后策略的所有叶子分支（兼容 single 与 anyOf）
+ * @param {Readonly<Record<string, any>>} compiled
+ * @returns {Array<Readonly<Record<string, any>>>}
+ */
+function collectCompiledBranches(compiled) {
+    if (!compiled) return [];
+    if (compiled.kind === 'anyOf') {
+        return compiled.branches.flatMap(collectCompiledBranches);
+    }
+    return [compiled];
+}
+
+/**
+ * 按审计模式处理启动期策略违规（strict 阻断启动，warn 打日志，off 忽略）
+ * @param {'off' | 'warn' | 'strict'} auditMode
+ * @param {string} message
+ */
+function handleAuditViolation(auditMode, message) {
+    if (auditMode === 'strict') {
+        throw new Error(message);
+    }
+    if (auditMode === 'warn') {
+        globalThis.__log?.warn?.(message);
+    }
+}
+
+/**
+ * 启动期安全不变量审计：
+ * 1. 凡 mode='required' 且包含特权客户端（默认自动派生自 CLIENT_REQUIRED_PERMISSIONS）的分支，
+ *    必须显式声明细粒度 permissions 或 conditionalPermissions；
+ * 2. 凡 mode='service' 分支，必须至少具备 allowCIDR / needSecret(非 ignoreSecret) / serviceCheck / preCheck 之一。
+ * @param {string} routeKey
+ * @param {Readonly<Record<string, any>>} compiledPolicy
+ * @param {import('#types/routeTypes.d.ts').ApiRouteConfig} routeConfig
+ * @param {'off' | 'warn' | 'strict'} auditMode
+ * @param {ReadonlySet<string>} privilegedClientSet
+ */
+function auditCompiledRoutePolicy(routeKey, compiledPolicy, routeConfig, auditMode, privilegedClientSet) {
+    if (auditMode === 'off') return;
+    const branches = collectCompiledBranches(compiledPolicy);
+    for (const branch of branches) {
+        if (branch.mode === 'required' && privilegedClientSet.size > 0) {
+            const privilegedClients = branch.clients.filter((c) => privilegedClientSet.has(c));
+            if (privilegedClients.length > 0) {
+                const hasFineGrainedPerm = branch.permissions.length > 0 || branch.conditionalPermissions.length > 0;
+                if (!hasFineGrainedPerm) {
+                    handleAuditViolation(
+                        auditMode,
+                        `[AuthEngine] Route "${routeKey}" allows privileged client(s) [${privilegedClients.join(', ')}] without explicit fine-grained permissions.`
+                    );
+                }
+            }
+        }
+        if (branch.mode === 'service') {
+            const hasAllowCIDR = Array.isArray(routeConfig?.allowCIDR) && routeConfig.allowCIDR.length > 0;
+            const hasSecret = routeConfig?.ignoreSecret !== true && Boolean(routeConfig?.needSecret);
+            const hasServiceCheck = typeof branch.serviceCheck === 'function';
+            const hasPreCheck = typeof routeConfig?.preCheck === 'function';
+            if (!hasAllowCIDR && !hasSecret && !hasServiceCheck && !hasPreCheck) {
+                handleAuditViolation(
+                    auditMode,
+                    `[AuthEngine] Route "${routeKey}" uses service mode without allowCIDR, needSecret, serviceCheck or preCheck.`
+                );
+            }
+        }
+    }
+}
+
+/**
  * 统一鉴权与授权核心引擎（ApiServer 必装核心组件）
  */
 export class AuthEngine {
+    /** @type {ReadonlySet<string>} */
+    #requireFineGrainedClients;
+
+    /**
+     * @param {{ requireFineGrainedClients?: Iterable<string> }} [options={}]
+     */
+    constructor(options = {}) {
+        const clients = options.requireFineGrainedClients ?? Object.keys(CLIENT_REQUIRED_PERMISSIONS);
+        this.#requireFineGrainedClients = new Set(clients);
+    }
+
     /**
      * 启动/注册期编译路由的 needAuth 配置，提前做权限码校验与 Default Deny 审计
      * @param {string} routeKey - 唯一路由键（如 `post:/media/manage/videos/delete`）
      * @param {import('#types/routeTypes.d.ts').ApiRouteConfig} routeConfig
-     * @param {{ auditMode?: 'off' | 'warn' | 'strict' }} [options={}]
+     * @param {{ auditMode?: 'off' | 'warn' | 'strict', requireFineGrainedClients?: Iterable<string> }} [options={}]
      * @returns {Readonly<Record<string, any>>}
      */
     compileRouteAuth(routeKey, routeConfig, options = {}) {
         const rawPolicy = routeConfig?.needAuth;
         const auditMode = options.auditMode
             ?? (typeof globalThis.__env?.get === 'function' ? globalThis.__env.get('api.authAuditMode', 'strict') : 'strict');
+        const privilegedClientSet = options.requireFineGrainedClients
+            ? new Set(options.requireFineGrainedClients)
+            : this.#requireFineGrainedClients;
 
         if (rawPolicy === undefined || rawPolicy === null) {
             if (auditMode === 'strict') {
@@ -328,7 +411,9 @@ export class AuthEngine {
             });
         }
 
-        return compileSinglePolicy(rawPolicy, routeKey);
+        const compiled = compileSinglePolicy(rawPolicy, routeKey);
+        auditCompiledRoutePolicy(routeKey, compiled, routeConfig, auditMode, privilegedClientSet);
+        return compiled;
     }
 
     /**
