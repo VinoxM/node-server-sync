@@ -1,4 +1,4 @@
-import { MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
+import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
 
 /**
  * 全站统一细粒度权限点枚举 (`<domain>:<action>` 或 `<domain>:<subDomain>:<action>`)
@@ -38,20 +38,10 @@ export const PERMISSION = Object.freeze({
     MEDIA_MANAGE: 'media:manage'
 });
 
-const TODO_PAT_CLIENTS = Object.freeze([
-    ...MAGIC_BOOK_ALL_CLIENTS,
-    NEED_AUTH_CLIENT.MANAGE,
-    NEED_AUTH_CLIENT.ACCOUNT
-]);
-const ACCOUNT_AND_MANAGE_PAT_CLIENTS = Object.freeze([
-    NEED_AUTH_CLIENT.MANAGE,
-    NEED_AUTH_CLIENT.ACCOUNT
-]);
-const NO_PAT_CLIENTS = Object.freeze([]);
-
 /**
  * 全站权限点元数据注册表
  * - `patIssuable: false` 表示仅允许交互式登录态执行，严禁签发为 PAT 委托给外部 Agent
+ * - 全站 PAT 签发入口已统一收口至 `node-account`（路由层 `authAuthenticated([NEED_AUTH_CLIENT.ACCOUNT])`）
  * @readonly
  * @type {ReadonlyArray<{
  *   code: string,
@@ -59,8 +49,7 @@ const NO_PAT_CLIENTS = Object.freeze([]);
  *   label: string,
  *   description: string,
  *   implies: ReadonlyArray<string>,
- *   patIssuable: boolean,
- *   patAllowedClients: ReadonlyArray<string>
+ *   patIssuable: boolean
  * }>}
  */
 export const PERMISSION_DEFINITIONS = Object.freeze([
@@ -70,8 +59,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: 'Todo 只读',
         description: '查看个人待办页签与待办事项列表',
         implies: Object.freeze([]),
-        patIssuable: true,
-        patAllowedClients: TODO_PAT_CLIENTS
+        patIssuable: true
     }),
     Object.freeze({
         code: PERMISSION.TODO_WRITE,
@@ -79,8 +67,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: 'Todo 读写',
         description: '创建、修改、完成与删除个人待办事项及页签',
         implies: Object.freeze([PERMISSION.TODO_READ]),
-        patIssuable: true,
-        patAllowedClients: TODO_PAT_CLIENTS
+        patIssuable: true
     }),
     Object.freeze({
         code: PERMISSION.MANAGE_ACCESS,
@@ -88,8 +75,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '管理后台准入',
         description: '登录 node-manage 管理后台并访问受控管理接口的基准权限',
         implies: Object.freeze([]),
-        patIssuable: false,
-        patAllowedClients: NO_PAT_CLIENTS
+        patIssuable: false
     }),
     Object.freeze({
         code: PERMISSION.USER_READ,
@@ -97,8 +83,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '用户与角色只读',
         description: '查看用户列表及系统角色与权限点元数据',
         implies: Object.freeze([PERMISSION.MANAGE_ACCESS]),
-        patIssuable: false,
-        patAllowedClients: NO_PAT_CLIENTS
+        patIssuable: false
     }),
     Object.freeze({
         code: PERMISSION.USER_MANAGE,
@@ -106,8 +91,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '用户角色管理',
         description: '为用户分配或调整角色并回收高权限会话（禁止通过 PAT 委托）',
         implies: Object.freeze([PERMISSION.USER_READ]),
-        patIssuable: false,
-        patAllowedClients: NO_PAT_CLIENTS
+        patIssuable: false
     }),
     Object.freeze({
         code: PERMISSION.OPS_SCHEDULE_READ,
@@ -115,8 +99,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '定时任务只读',
         description: '查看定时任务调度状态、耗时与执行快照',
         implies: Object.freeze([]),
-        patIssuable: true,
-        patAllowedClients: ACCOUNT_AND_MANAGE_PAT_CLIENTS
+        patIssuable: true
     }),
     Object.freeze({
         code: PERMISSION.OPS_SCHEDULE_WRITE,
@@ -124,8 +107,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '定时任务控制',
         description: '手动触发、暂停、恢复或重载定时任务',
         implies: Object.freeze([PERMISSION.OPS_SCHEDULE_READ]),
-        patIssuable: true,
-        patAllowedClients: ACCOUNT_AND_MANAGE_PAT_CLIENTS
+        patIssuable: true
     }),
     Object.freeze({
         code: PERMISSION.OPS_NOTIFICATION_READ,
@@ -133,8 +115,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '系统告警只读',
         description: '查询系统通知与告警历史记录',
         implies: Object.freeze([]),
-        patIssuable: true,
-        patAllowedClients: ACCOUNT_AND_MANAGE_PAT_CLIENTS
+        patIssuable: true
     }),
     Object.freeze({
         code: PERMISSION.OPS_STORAGE_READ,
@@ -142,8 +123,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '存储快照只读',
         description: '查询各 MinIO 客户端与存储桶容量统计快照',
         implies: Object.freeze([]),
-        patIssuable: true,
-        patAllowedClients: ACCOUNT_AND_MANAGE_PAT_CLIENTS
+        patIssuable: true
     }),
     Object.freeze({
         code: PERMISSION.OPS_STORAGE_WRITE,
@@ -151,8 +131,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '存储快照统计触发',
         description: '手动触发全库存储容量维度汇总统计',
         implies: Object.freeze([PERMISSION.OPS_STORAGE_READ]),
-        patIssuable: true,
-        patAllowedClients: ACCOUNT_AND_MANAGE_PAT_CLIENTS
+        patIssuable: true
     }),
     Object.freeze({
         code: PERMISSION.OPS_SYSTEM_READ,
@@ -160,8 +139,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '系统运维信息只读',
         description: '查看系统 SSH 执行器节点等基础运维只读信息',
         implies: Object.freeze([PERMISSION.MANAGE_ACCESS]),
-        patIssuable: false,
-        patAllowedClients: NO_PAT_CLIENTS
+        patIssuable: false
     }),
     Object.freeze({
         code: PERMISSION.OPS_SYSTEM_WRITE,
@@ -169,8 +147,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '系统运维配置控制',
         description: '热重载系统运维配置（如 ARP 目标列表等高危系统控制操作，禁止通过 PAT 委托）',
         implies: Object.freeze([PERMISSION.OPS_SYSTEM_READ]),
-        patIssuable: false,
-        patAllowedClients: NO_PAT_CLIENTS
+        patIssuable: false
     }),
     Object.freeze({
         code: PERMISSION.ARP_READ,
@@ -178,8 +155,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '局域网主机只读',
         description: '查看局域网受控主机列表与在线状态',
         implies: Object.freeze([]),
-        patIssuable: true,
-        patAllowedClients: ACCOUNT_AND_MANAGE_PAT_CLIENTS
+        patIssuable: true
     }),
     Object.freeze({
         code: PERMISSION.ARP_WAKE,
@@ -187,8 +163,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '局域网主机唤醒',
         description: '通过 Wake-on-LAN 唤醒受控局域网主机',
         implies: Object.freeze([PERMISSION.ARP_READ]),
-        patIssuable: true,
-        patAllowedClients: ACCOUNT_AND_MANAGE_PAT_CLIENTS
+        patIssuable: true
     }),
     Object.freeze({
         code: PERMISSION.ARP_SHUTDOWN,
@@ -196,8 +171,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '局域网主机关机',
         description: '远程关闭受控局域网主机（高危，禁止通过 PAT 委托）',
         implies: Object.freeze([PERMISSION.ARP_READ]),
-        patIssuable: false,
-        patAllowedClients: NO_PAT_CLIENTS
+        patIssuable: false
     }),
     Object.freeze({
         code: PERMISSION.ANIME_MANAGE,
@@ -205,8 +179,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '番剧与 RSS 管理',
         description: '管理番剧条目、RSS 订阅规则与异常剧集排查',
         implies: Object.freeze([PERMISSION.MANAGE_ACCESS]),
-        patIssuable: false,
-        patAllowedClients: NO_PAT_CLIENTS
+        patIssuable: false
     }),
     Object.freeze({
         code: PERMISSION.MEDIA_INSIDE,
@@ -214,8 +187,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '私密媒体访问',
         description: '访问媒体库内部私密主题及对应分类资源',
         implies: Object.freeze([]),
-        patIssuable: false,
-        patAllowedClients: NO_PAT_CLIENTS
+        patIssuable: false
     }),
     Object.freeze({
         code: PERMISSION.MEDIA_MANAGE,
@@ -223,8 +195,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '媒体库后台管理',
         description: '管理视频、分类、标签、播单、存储与下载任务',
         implies: Object.freeze([PERMISSION.MANAGE_ACCESS]),
-        patIssuable: false,
-        patAllowedClients: NO_PAT_CLIENTS
+        patIssuable: false
     })
 ]);
 

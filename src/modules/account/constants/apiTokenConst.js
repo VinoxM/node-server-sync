@@ -37,8 +37,7 @@ export const API_TOKEN_SCOPE_DEFINITIONS = Object.freeze(
             group: def.group,
             label: def.label,
             description: def.description,
-            implies: def.implies,
-            allowedClients: def.patAllowedClients
+            implies: def.implies
         }))
 );
 

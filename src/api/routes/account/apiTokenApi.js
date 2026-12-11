@@ -30,24 +30,22 @@ export default defineRoutes({
         preCheck: req => checkBodyKeysNotBlank(req, ['name']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
-            const clientId = req.userInfo?.clientId;
             const permissions = Array.isArray(req.userInfo?.permissions) ? req.userInfo.permissions : null;
-            return apiTokenService.createApiToken(uid, req.body, { clientId, permissions });
+            return apiTokenService.createApiToken(uid, req.body, { permissions });
         }
     },
 
     /**
-     * 查询当前登录客户端与当前用户有权签发的 PAT Scope 元数据列表
+     * 查询当前用户有权签发的 PAT Scope 元数据列表
      */
     '/scopes': {
         method: POST,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
-            const clientId = req.userInfo?.clientId;
             const permissions = Array.isArray(req.userInfo?.permissions)
                 ? req.userInfo.permissions
                 : (uid ? (await resolveUserAccess(uid)).permissions : null);
-            return apiTokenService.listAvailableScopes({ clientId, permissions });
+            return apiTokenService.listAvailableScopes({ permissions });
         }
     },
 

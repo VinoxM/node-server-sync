@@ -5,7 +5,6 @@ import {
     API_TOKEN_CONFIG,
     API_TOKEN_PREFIX,
     API_TOKEN_SCOPE_DEFINITIONS,
-    API_TOKEN_SCOPE_MAP,
     DEFAULT_API_TOKEN_SCOPES
 } from '../constants/apiTokenConst.js';
 import {
@@ -51,30 +50,12 @@ const formatTokenMeta = (row) => ({
 });
 
 /**
- * 校验客户端是否有权签发目标 Scope
+ * 校验当前用户自身 RBAC 权限是否允许签发目标 Scope
  * @param {string} scope
- * @param {string|null|undefined} clientId
+ * @param {string[] | null | undefined} userPermissions
  * @returns {boolean}
  */
-function isScopeAllowedForClient(scope, clientId) {
-    const def = API_TOKEN_SCOPE_MAP[scope];
-    if (!def) return false;
-    if (!clientId || !Array.isArray(def.allowedClients) || def.allowedClients.length === 0) {
-        return true;
-    }
-    return def.allowedClients.includes(clientId);
-}
-
-/**
- * 校验当前用户是否同时满足客户端白名单与自身 RBAC 权限约束
- * @param {string} scope
- * @param {{ clientId?: string, userPermissions?: string[]|null }} context
- * @returns {boolean}
- */
-function isScopeIssuableInContext(scope, { clientId, userPermissions }) {
-    if (!isScopeAllowedForClient(scope, clientId)) {
-        return false;
-    }
+function isScopeIssuableForUser(scope, userPermissions) {
     if (Array.isArray(userPermissions)) {
         return hasAllPermissions(userPermissions, scope);
     }
@@ -82,19 +63,19 @@ function isScopeIssuableInContext(scope, { clientId, userPermissions }) {
 }
 
 /**
- * 归一化并校验 scopes 入参（支持展开 implies、按 clientId 校验客户端白名单、按 userPermissions 校验用户自身权限边界）
+ * 归一化并校验 scopes 入参（展开 implies 并校验用户自身 RBAC 权限边界）
  * @param {Array<string>} rawScopes
- * @param {{ clientId?: string, userPermissions?: string[]|null }} [options={}]
+ * @param {{ userPermissions?: string[] | null }} [options={}]
  * @returns {Array<string>}
  */
-function normalizeScopes(rawScopes, { clientId, userPermissions = null } = {}) {
+function normalizeScopes(rawScopes, { userPermissions = null } = {}) {
     let requested;
     if (!Array.isArray(rawScopes) || rawScopes.length === 0) {
         requested = DEFAULT_API_TOKEN_SCOPES.filter((scope) =>
-            isScopeIssuableInContext(scope, { clientId, userPermissions })
+            isScopeIssuableForUser(scope, userPermissions)
         );
         if (requested.length === 0) {
-            __throwMessage('No default scope is available for current client or user.', -1, 403);
+            __throwMessage('No default scope is available for current user.', -1, 403);
         }
     } else {
         requested = Array.from(new Set(rawScopes.map((s) => String(s || '').trim()).filter(Boolean)));
@@ -104,9 +85,6 @@ function normalizeScopes(rawScopes, { clientId, userPermissions = null } = {}) {
         for (const scope of requested) {
             if (!ALLOWED_API_TOKEN_SCOPES.includes(scope)) {
                 __throwMessage(`Unsupported scope: ${scope}`, -1, 400);
-            }
-            if (!isScopeAllowedForClient(scope, clientId)) {
-                __throwMessage(`Current client is not permitted to issue scope: ${scope}`, -1, 403);
             }
             if (Array.isArray(userPermissions) && !hasAllPermissions(userPermissions, scope)) {
                 __throwMessage(`Current user lacks permission to issue scope: ${scope}`, -1, 403);
@@ -119,9 +97,6 @@ function normalizeScopes(rawScopes, { clientId, userPermissions = null } = {}) {
         ALLOWED_API_TOKEN_SCOPES.includes(scope)
     );
     for (const scope of expanded) {
-        if (!isScopeAllowedForClient(scope, clientId)) {
-            __throwMessage(`Current client is not permitted to issue implied scope: ${scope}`, -1, 403);
-        }
         if (Array.isArray(userPermissions) && !hasAllPermissions(userPermissions, scope)) {
             __throwMessage(`Current user lacks permission to issue implied scope: ${scope}`, -1, 403);
         }
@@ -130,20 +105,16 @@ function normalizeScopes(rawScopes, { clientId, userPermissions = null } = {}) {
 }
 
 /**
- * 列出当前客户端与当前用户有权签发的 PAT Scope 元数据列表
- * 兼容旧签名 listAvailableScopes(clientId) 与新签名 listAvailableScopes({ clientId, permissions })
- * @param {string | { clientId?: string, permissions?: string[]|null }} [clientOrOptions]
+ * 列出当前用户有权签发的 PAT Scope 元数据列表（仅返回 patIssuable=true 且当前用户自身具备的权限）
+ * @param {{ permissions?: string[] | null } | string[] | null} [options={}]
  */
-export function listAvailableScopes(clientOrOptions) {
-    const clientId = typeof clientOrOptions === 'string'
-        ? clientOrOptions
-        : clientOrOptions?.clientId;
-    const userPermissions = typeof clientOrOptions === 'object' && clientOrOptions !== null
-        ? clientOrOptions.permissions ?? null
-        : null;
+export function listAvailableScopes(options = {}) {
+    const userPermissions = Array.isArray(options)
+        ? options
+        : (options && typeof options === 'object' ? (options.permissions ?? null) : null);
 
     const scopes = API_TOKEN_SCOPE_DEFINITIONS
-        .filter((def) => isScopeIssuableInContext(def.scope, { clientId, userPermissions }))
+        .filter((def) => isScopeIssuableForUser(def.scope, userPermissions))
         .map((def) => ({
             scope: def.scope,
             group: def.group,
@@ -180,7 +151,7 @@ export function invalidateApiTokenCacheByUid(uid) {
  * 为当前登录用户签发一条新的个人访问令牌（仅本次返回明文 token）
  * @param {number} uid
  * @param {{ name?: string, scopes?: Array<string>, expire_days?: number|null, expireDays?: number|null }} [payload={}]
- * @param {{ clientId?: string, permissions?: string[]|null }} [options={}]
+ * @param {{ permissions?: string[]|null }} [options={}]
  */
 export async function createApiToken(uid, payload = {}, options = {}) {
     const cleanName = String(payload?.name ?? '').trim();
@@ -203,7 +174,6 @@ export async function createApiToken(uid, payload = {}, options = {}) {
     }
 
     const scopes = normalizeScopes(payload?.scopes, {
-        clientId: options?.clientId,
         userPermissions
     });
 
