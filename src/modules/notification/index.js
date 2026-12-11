@@ -23,6 +23,8 @@ export {
 export {
     NOTIFICATION_CHANNEL,
     NOTIFICATION_EVENT,
+    NOTIFICATION_EVENT_DEFAULT_SCOPE,
     NOTIFICATION_LEVEL,
-    NOTIFICATION_SCOPE_TYPE
+    NOTIFICATION_SCOPE_TYPE,
+    resolveDefaultNotificationScope
 } from './constants/notificationConst.js';

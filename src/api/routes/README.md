@@ -283,12 +283,13 @@ req.actor.assertCan(PERMISSION.MEDIA_INSIDE)        // 未登录抛 401，无权
 | 后台与账号 | `MANAGE_ACCESS` | `manage:access` | - | 否 |
 | 后台与账号 | `USER_READ` / `USER_MANAGE` | `user:read` / `user:manage` | `MANAGE → READ → MANAGE_ACCESS` | 否 |
 | 运维监控 | `OPS_SCHEDULE_READ` / `OPS_SCHEDULE_WRITE` | `ops:schedule:read` / `write` | `WRITE → READ` | 是 |
-| 运维监控 | `OPS_NOTIFICATION_READ` | `ops:notification:read` | - | 是 |
+| 运维监控 | `OPS_NOTIFICATION_SYSTEM` / `MEDIA` / `ANIME` | `ops:notification:system` / `media` / `anime` | - | 否 |
+| 运维监控 | `OPS_NOTIFICATION_READ` | `ops:notification:read` | 蕴含上述 3 项领域通知只读 | 是 |
 | 运维监控 | `OPS_STORAGE_READ` / `OPS_STORAGE_WRITE` | `ops:storage:read` / `write` | `WRITE → READ` | 是 |
 | 运维监控 | `OPS_SYSTEM_READ` / `OPS_SYSTEM_WRITE` | `ops:system:read` / `write` | `WRITE → READ → MANAGE_ACCESS` | 否 |
 | 局域网设备 | `ARP_READ` / `ARP_WAKE` / `ARP_SHUTDOWN` | `arp:read` / `wake` / `shutdown` | `WAKE/SHUTDOWN → READ` | `READ`/`WAKE` 是，`SHUTDOWN` 否 |
-| 内容管理 | `ANIME_MANAGE` | `anime:manage` | `MANAGE_ACCESS` | 否 |
-| 内容管理 | `MEDIA_MANAGE` | `media:manage` | `MANAGE_ACCESS` | 否 |
+| 内容管理 | `ANIME_MANAGE` | `anime:manage` | `MANAGE_ACCESS`, `OPS_NOTIFICATION_ANIME` | 否 |
+| 内容管理 | `MEDIA_MANAGE` | `media:manage` | `MANAGE_ACCESS`, `OPS_NOTIFICATION_MEDIA` | 否 |
 | 内容管理 | `MEDIA_INSIDE` | `media:inside` | - | 否 |
 
 > 新增权限点时，需在 [`permissionConst.js`](../../modules/account/constants/permissionConst.js) 同步补充 `PERMISSION` 枚举与 `PERMISSION_DEFINITIONS` 元数据。

@@ -18,10 +18,13 @@ export const PERMISSION = Object.freeze({
     USER_READ: 'user:read',
     USER_MANAGE: 'user:manage',
 
-    // 运维监控（供后台接口及后续 ops MCP 使用）
+    // 运维监控（供后台接口、领域告警通知路由及 ops MCP 使用）
     OPS_SCHEDULE_READ: 'ops:schedule:read',
     OPS_SCHEDULE_WRITE: 'ops:schedule:write',
     OPS_NOTIFICATION_READ: 'ops:notification:read',
+    OPS_NOTIFICATION_SYSTEM: 'ops:notification:system',
+    OPS_NOTIFICATION_MEDIA: 'ops:notification:media',
+    OPS_NOTIFICATION_ANIME: 'ops:notification:anime',
     OPS_STORAGE_READ: 'ops:storage:read',
     OPS_STORAGE_WRITE: 'ops:storage:write',
     OPS_SYSTEM_READ: 'ops:system:read',
@@ -110,11 +113,39 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         patIssuable: true
     }),
     Object.freeze({
+        code: PERMISSION.OPS_NOTIFICATION_SYSTEM,
+        group: 'ops',
+        label: '系统维护通知只读',
+        description: '接收定时任务失败、系统配置变更、Clash 订阅流量与库洛签到等系统级通知',
+        implies: Object.freeze([]),
+        patIssuable: false
+    }),
+    Object.freeze({
+        code: PERMISSION.OPS_NOTIFICATION_MEDIA,
+        group: 'media',
+        label: '媒体与录播通知只读',
+        description: '接收媒体 MinIO 存储/下载异常、视频采集汇总与 B 站直播流录制通知',
+        implies: Object.freeze([]),
+        patIssuable: false
+    }),
+    Object.freeze({
+        code: PERMISSION.OPS_NOTIFICATION_ANIME,
+        group: 'anime',
+        label: '番剧与 RSS 通知只读',
+        description: '接收番剧 RSS 下载/解析/字幕异常告警、订阅扫描汇总与 Bangumi 封面同步通知',
+        implies: Object.freeze([]),
+        patIssuable: false
+    }),
+    Object.freeze({
         code: PERMISSION.OPS_NOTIFICATION_READ,
         group: 'ops',
-        label: '系统告警只读',
-        description: '查询系统通知与告警历史记录',
-        implies: Object.freeze([]),
+        label: '全站运维通知只读',
+        description: '汇总接收系统、媒体、番剧全部领域的通知与告警，并允许查询通知历史与签发只读告警 PAT',
+        implies: Object.freeze([
+            PERMISSION.OPS_NOTIFICATION_SYSTEM,
+            PERMISSION.OPS_NOTIFICATION_MEDIA,
+            PERMISSION.OPS_NOTIFICATION_ANIME
+        ]),
         patIssuable: true
     }),
     Object.freeze({
@@ -177,8 +208,8 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         code: PERMISSION.ANIME_MANAGE,
         group: 'anime',
         label: '番剧与 RSS 管理',
-        description: '管理番剧条目、RSS 订阅规则与异常剧集排查',
-        implies: Object.freeze([PERMISSION.MANAGE_ACCESS]),
+        description: '管理番剧条目、RSS 订阅规则与异常剧集排查，并自动接收番剧领域告警通知',
+        implies: Object.freeze([PERMISSION.MANAGE_ACCESS, PERMISSION.OPS_NOTIFICATION_ANIME]),
         patIssuable: false
     }),
     Object.freeze({
@@ -193,8 +224,8 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         code: PERMISSION.MEDIA_MANAGE,
         group: 'media',
         label: '媒体库后台管理',
-        description: '管理视频、分类、标签、播单、存储与下载任务',
-        implies: Object.freeze([PERMISSION.MANAGE_ACCESS]),
+        description: '管理视频、分类、标签、播单、存储与下载任务，并自动接收媒体与录播领域告警通知',
+        implies: Object.freeze([PERMISSION.MANAGE_ACCESS, PERMISSION.OPS_NOTIFICATION_MEDIA]),
         patIssuable: false
     })
 ]);

@@ -4,9 +4,10 @@ import {
     DEFAULT_NOTIFICATION_SCOPE,
     NOTIFICATION_CHANNEL,
     NOTIFICATION_EVENT,
-    NOTIFICATION_EVENT_META,
+    NOTIFICATION_EVENT_META_WITH_SCOPE,
     NOTIFICATION_LEVEL,
-    NOTIFICATION_SCOPE_TYPE
+    NOTIFICATION_SCOPE_TYPE,
+    resolveDefaultNotificationScope
 } from '../constants/notificationConst.js';
 import { normalizeNotificationLevel, safeSerializeExtra } from '../utils/notificationUtil.js';
 import { broadcastSSE, closeSSEClientsByUser } from '#modules/socket/sseStorage.js';
@@ -131,6 +132,9 @@ export async function pushNotification(payload, createBy) {
     if (typeof payload === 'string') {
         message = payload;
         extra = enrichNotificationExtra(null);
+        const defaultScope = resolveDefaultNotificationScope(event);
+        scopeType = defaultScope.scopeType;
+        scopeValue = defaultScope.scopeValue;
         finalCreateBy = finalCreateBy ?? 'Server';
     } else if (typeof payload === 'object' && payload !== null) {
         logicalChannel = payload.channel || NOTIFICATION_CHANNEL.NOTIFICATION;
@@ -138,10 +142,11 @@ export async function pushNotification(payload, createBy) {
         title = payload.title || null;
         message = payload.message || '';
         extra = enrichNotificationExtra(payload.extra);
-        scopeType = payload.scopeType || DEFAULT_NOTIFICATION_SCOPE.TYPE;
+        const defaultScope = resolveDefaultNotificationScope(event);
+        scopeType = payload.scopeType || defaultScope.scopeType;
         scopeValue = payload.scopeValue !== undefined && payload.scopeValue !== null && String(payload.scopeValue).trim() !== ''
             ? String(payload.scopeValue).trim()
-            : (scopeType === NOTIFICATION_SCOPE_TYPE.BROADCAST ? '*' : DEFAULT_NOTIFICATION_SCOPE.VALUE);
+            : (scopeType === NOTIFICATION_SCOPE_TYPE.BROADCAST ? '*' : defaultScope.scopeValue);
         finalCreateBy = payload.createBy || finalCreateBy || 'Server';
     } else {
         return Promise.reject({ msg: 'Invalid payload type: string or object expected.' });
@@ -453,5 +458,5 @@ export async function queryNotifications(options = {}) {
  * 获取全部已注册的通知事件元数据列表（供前端与后续 ops MCP 自省）
  */
 export function listNotificationEventMeta() {
-    return { events: NOTIFICATION_EVENT_META };
+    return { events: NOTIFICATION_EVENT_META_WITH_SCOPE };
 }

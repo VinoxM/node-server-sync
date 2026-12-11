@@ -2,7 +2,8 @@ import {
     DEFAULT_NOTIFICATION_SCOPE,
     NOTIFICATION_CHANNEL,
     NOTIFICATION_EVENT,
-    NOTIFICATION_SCOPE_TYPE
+    NOTIFICATION_SCOPE_TYPE,
+    resolveDefaultNotificationScope
 } from '../constants/notificationConst.js';
 import { safeSerializeExtra } from '../utils/notificationUtil.js';
 
@@ -39,13 +40,15 @@ export default {
         const sql = "INSERT INTO channel_notification(channel, event, title, message, extra, scope_type, scope_value, create_by, create_time) VALUES(?,?,?,?,?,?,?,?,?)";
         const createTime = new Date();
         const extraStr = safeSerializeExtra(extra);
-        const finalScopeType = scopeType || DEFAULT_NOTIFICATION_SCOPE.TYPE;
+        const finalEvent = event || NOTIFICATION_EVENT.MESSAGE;
+        const defaultScope = resolveDefaultNotificationScope(finalEvent);
+        const finalScopeType = scopeType || defaultScope.scopeType;
         const finalScopeValue = scopeValue !== undefined && scopeValue !== null && String(scopeValue).trim() !== ''
             ? String(scopeValue).trim()
-            : (finalScopeType === NOTIFICATION_SCOPE_TYPE.BROADCAST ? '*' : DEFAULT_NOTIFICATION_SCOPE.VALUE);
+            : (finalScopeType === NOTIFICATION_SCOPE_TYPE.BROADCAST ? '*' : defaultScope.scopeValue);
         const params = [
             channel || defaultChannel,
-            event || NOTIFICATION_EVENT.MESSAGE,
+            finalEvent,
             title || null,
             message || null,
             extraStr,

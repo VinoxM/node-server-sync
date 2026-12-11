@@ -1,3 +1,5 @@
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+
 /**
  * 通知中心频道、级别与业务事件单一事实源常量表
  */
@@ -16,10 +18,10 @@ export const NOTIFICATION_SCOPE_TYPE = Object.freeze({
     BROADCAST: 'broadcast'
 });
 
-/** 默认通知受众（存量与运维通知均默认受 ops:notification:read 权限保护） */
+/** 默认通知受众（未归类或通用系统消息默认归口 ops:notification:system，由 ops:notification:read 自动蕴含） */
 export const DEFAULT_NOTIFICATION_SCOPE = Object.freeze({
     TYPE: NOTIFICATION_SCOPE_TYPE.PERMISSION,
-    VALUE: 'ops:notification:read'
+    VALUE: PERMISSION.OPS_NOTIFICATION_SYSTEM
 });
 
 /** 通知严重级别枚举 */
@@ -54,6 +56,40 @@ export const NOTIFICATION_EVENT = Object.freeze({
 
 /** 合法事件白名单 */
 export const VALID_NOTIFICATION_EVENTS = Object.freeze(Object.values(NOTIFICATION_EVENT));
+
+/**
+ * 领域事件 -> 默认受众权限映射表
+ * - 媒体与录播事件 -> ops:notification:media（由 media:manage 与 ops:notification:read 自动蕴含）
+ * - 番剧与 RSS 事件 -> ops:notification:anime（由 anime:manage 与 ops:notification:read 自动蕴含；个人追番仍走 user 维度）
+ * - 系统运维、配置、Clash 与签到事件 -> ops:notification:system（由 ops:notification:read 自动蕴含）
+ */
+export const NOTIFICATION_EVENT_DEFAULT_SCOPE = Object.freeze({
+    [NOTIFICATION_EVENT.SCHEDULE_JOB]: PERMISSION.OPS_NOTIFICATION_SYSTEM,
+    [NOTIFICATION_EVENT.SYSTEM_CONFIG]: PERMISSION.OPS_NOTIFICATION_SYSTEM,
+    [NOTIFICATION_EVENT.CLASH_SUBSCRIBE]: PERMISSION.OPS_NOTIFICATION_SYSTEM,
+    [NOTIFICATION_EVENT.KURO_GAME_SIGN]: PERMISSION.OPS_NOTIFICATION_SYSTEM,
+    [NOTIFICATION_EVENT.MESSAGE]: PERMISSION.OPS_NOTIFICATION_SYSTEM,
+    [NOTIFICATION_EVENT.MEDIA_MINIO]: PERMISSION.OPS_NOTIFICATION_MEDIA,
+    [NOTIFICATION_EVENT.MEDIA_CRAWL]: PERMISSION.OPS_NOTIFICATION_MEDIA,
+    [NOTIFICATION_EVENT.BILIVE_STREAM]: PERMISSION.OPS_NOTIFICATION_MEDIA,
+    [NOTIFICATION_EVENT.ANIME_RSS_TASK]: PERMISSION.OPS_NOTIFICATION_ANIME,
+    [NOTIFICATION_EVENT.ANIME_RSS_SUBSCRIBE]: PERMISSION.OPS_NOTIFICATION_ANIME,
+    [NOTIFICATION_EVENT.BANGUMI_IMAGE]: PERMISSION.OPS_NOTIFICATION_ANIME
+});
+
+/**
+ * 按领域事件名推导默认受众（调用方未显式传 scopeType / scopeValue 时自动生效）
+ * @param {string | null | undefined} event
+ * @returns {{ scopeType: string, scopeValue: string }}
+ */
+export function resolveDefaultNotificationScope(event) {
+    const cleanEvent = typeof event === 'string' ? event.trim() : '';
+    const permission = NOTIFICATION_EVENT_DEFAULT_SCOPE[cleanEvent] || DEFAULT_NOTIFICATION_SCOPE.VALUE;
+    return {
+        scopeType: NOTIFICATION_SCOPE_TYPE.PERMISSION,
+        scopeValue: permission
+    };
+}
 
 /**
  * 领域事件元数据（供运维查询、前端展示与后续 ops MCP 自动生成 Schema 描述）
@@ -137,4 +173,12 @@ export const NOTIFICATION_EVENT_META = Object.freeze([
 /** 事件名 -> 元数据 快速索引 */
 export const NOTIFICATION_EVENT_META_MAP = Object.freeze(
     Object.fromEntries(NOTIFICATION_EVENT_META.map((item) => [item.event, item]))
+);
+
+/** 带默认受众权限的事件元数据快照（供前端与 ops MCP 自省展示） */
+export const NOTIFICATION_EVENT_META_WITH_SCOPE = Object.freeze(
+    NOTIFICATION_EVENT_META.map((item) => Object.freeze({
+        ...item,
+        defaultScope: NOTIFICATION_EVENT_DEFAULT_SCOPE[item.event] || DEFAULT_NOTIFICATION_SCOPE.VALUE
+    }))
 );

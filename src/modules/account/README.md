@@ -86,7 +86,8 @@ export const CLIENT_REQUIRED_PERMISSIONS = Object.freeze({
 | `manage` | `USER_MANAGE` | `user:manage` | `user:read` | 否 |
 | `ops` | `OPS_SCHEDULE_READ` | `ops:schedule:read` | - | 是 |
 | `ops` | `OPS_SCHEDULE_WRITE` | `ops:schedule:write` | `ops:schedule:read` | 是 |
-| `ops` | `OPS_NOTIFICATION_READ` | `ops:notification:read` | - | 是 |
+| `ops` | `OPS_NOTIFICATION_SYSTEM` | `ops:notification:system` | - | 否 |
+| `ops` | `OPS_NOTIFICATION_READ` | `ops:notification:read` | `ops:notification:system`, `ops:notification:media`, `ops:notification:anime` | 是 |
 | `ops` | `OPS_STORAGE_READ` | `ops:storage:read` | - | 是 |
 | `ops` | `OPS_STORAGE_WRITE` | `ops:storage:write` | `ops:storage:read` | 是 |
 | `ops` | `OPS_SYSTEM_READ` | `ops:system:read` | `manage:access` | 否 |
@@ -94,9 +95,11 @@ export const CLIENT_REQUIRED_PERMISSIONS = Object.freeze({
 | `arp` | `ARP_READ` | `arp:read` | - | 是 |
 | `arp` | `ARP_WAKE` | `arp:wake` | `arp:read` | 是 |
 | `arp` | `ARP_SHUTDOWN` | `arp:shutdown` | `arp:read` | 否 |
-| `anime` | `ANIME_MANAGE` | `anime:manage` | `manage:access` | 否 |
+| `anime` | `OPS_NOTIFICATION_ANIME` | `ops:notification:anime` | - | 否 |
+| `anime` | `ANIME_MANAGE` | `anime:manage` | `manage:access`, `ops:notification:anime` | 否 |
+| `media` | `OPS_NOTIFICATION_MEDIA` | `ops:notification:media` | - | 否 |
 | `media` | `MEDIA_INSIDE` | `media:inside` | - | 否 |
-| `media` | `MEDIA_MANAGE` | `media:manage` | `manage:access` | 否 |
+| `media` | `MEDIA_MANAGE` | `media:manage` | `manage:access`, `ops:notification:media` | 否 |
 
 ---
 
@@ -127,9 +130,17 @@ export const CLIENT_REQUIRED_PERMISSIONS = Object.freeze({
 | `admin` | 系统管理员 | `['*']`（展开为 `['*', ...ALL_PERMISSION_CODES]`） | 拥有全部后台管理、用户角色管理、高危运维与全领域权限 |
 | `user` | 普通用户 | `['todo:read', 'todo:write']` | 默认注册角色，具备按个人 `uid` 隔离的日常功能与个人 Todo PAT 签发能力 |
 | `media_inside` | 私密媒体成员 | `['media:inside']` | 拥有媒体库内部私密主题及对应分类资源的访问权限，可与 `user` / `media_manager` 叠加分配 |
-| `anime_manager` | 番剧管理员 | `['anime:manage']`（自动蕴含 `manage:access`） | 登录 `node-manage` 管理番剧条目、RSS 订阅规则与字体 |
-| `media_manager` | 媒体库管理员 | `['media:manage']`（自动蕴含 `manage:access`） | 登录 `node-manage` 管理媒体库普通内容与 Bilive 录播（不含 `media:inside`） |
-| `ops_viewer` | 运维只读 | `['manage:access', 'ops:schedule:read', 'ops:notification:read', 'ops:storage:read', 'ops:system:read', 'arp:read']` | 只读查看定时任务、SSH 日志流、告警通知、存储快照与主机状态，可签发只读运维 PAT |
+| `anime_manager` | 番剧管理员 | `['anime:manage']`（自动蕴含 `manage:access`、`ops:notification:anime`） | 登录 `node-manage` 管理番剧条目、RSS 订阅规则与字体，自动接收番剧领域通知 |
+| `media_manager` | 媒体库管理员 | `['media:manage']`（自动蕴含 `manage:access`、`ops:notification:media`） | 登录 `node-manage` 管理媒体库普通内容与 Bilive 录播（不含 `media:inside`），自动接收媒体/录播通知 |
+| `ops_viewer` | 运维只读 | `['manage:access', 'ops:schedule:read', 'ops:notification:read', 'ops:storage:read', 'ops:system:read', 'arp:read']` | 只读查看定时任务、SSH 日志流、全站告警通知、存储快照与主机状态，可签发只读运维 PAT |
+| `notification_subscriber` | 运维通知订阅者 | `['ops:notification:read']`（自动展开 `system / media / anime` 三域通知） | 订阅接收全站系统维护与领域实时告警通知，**不含 `manage:access`（无法登录管理后台）**，适合叠加至日常账号 |
+
+### 4. 领域通知受众路由约定（`notificationConst.js`）
+- 通知系统按 [`NOTIFICATION_EVENT_DEFAULT_SCOPE`](../notification/constants/notificationConst.js) 自动为未显式指定受众的 `pushNotification()` 分配领域权限码（业务调用方无需逐处手写 `scopeValue`）：
+  - **系统/运维/个人任务**（`schedule-job`、`system-config`、`clash-subscribe`、`kuro-game-sign`、`message`）→ `ops:notification:system`；
+  - **媒体与录播域**（`media-minio`、`media-crawl`、`bilive-stream`）→ `ops:notification:media`；
+  - **番剧与 RSS 域**（`anime-rss-task`、`bangumi-image`、`anime-rss-subscribe` 汇总）→ `ops:notification:anime`（用户个人追番收藏更新仍走 `scopeType: 'user'`）；
+- 角色无需关心具体事件名：`media_manager` / `anime_manager` 借 `implies` 自动收到本领域通知；`notification_subscriber` / `ops_viewer` 借 `ops:notification:read` 自动聚合全站三域通知并兼容历史旧记录；新增事件时只需在 `NOTIFICATION_EVENT_DEFAULT_SCOPE` 登记归属域即可。
 
 ---
 
