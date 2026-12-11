@@ -153,7 +153,7 @@ const favoritesApi = createHttp('/anime/favorites', 'mAou5820.anime.favorites', 
 
 ### Phase 4：前端联调与收尾（`node-anime`）
 - [x] **4.1 前端切换新路径与密钥**：同步更新 [`../node-anime/src/api/favoritesService.js`](../../node-anime/src/api/favoritesService.js)（`/anime/favorites` + `mAou5820.anime.favorites`），建档 [`../node-anime/todo/Todo-AnimeFavoritesMigration.md`](../../node-anime/todo/Todo-AnimeFavoritesMigration.md) 并通过 `npm run build` 验证。
-- [ ] **4.2 线上验证与旧表收尾**（待联调）：确认线上迁移后追番收藏、追番更新 SSE 通知、账号硬删除全部正常，后续择机清理 `account.db` 残留旧表。
+- [x] **4.2 线上验证与旧表收尾**：已实测联调通过，确认追番收藏、列表回显与权限收紧均符合预期（`account.db` 残留旧表后续择机清理）。
 
 ---
 
@@ -161,4 +161,4 @@ const favoritesApi = createHttp('/anime/favorites', 'mAou5820.anime.favorites', 
 
 1. **新路径通信密钥**：采用独立密钥 `'mAou5820.anime.favorites'`（与 `/anime/subject`、`/anime/rss/task` 命名风格一致）。
 2. **旧路径下线策略**：前后端同步发版，直接下线旧 `/favorites/*` 路由（已移除 `src/api/routes/account/favoritesApi.js`），不保留兼容过渡路由。
-3. **当前状态**：**Phase 1 ~ 3 与 Phase 4.1 已全部实施并通过自动验证**，仅剩 Phase 4.2 线上联调与后续旧表清理。
+3. **当前状态**：**全部阶段已实施并完成联调验证闭环**（`account.db` 残留旧表保留用于回滚缓冲，后续择机清理）。

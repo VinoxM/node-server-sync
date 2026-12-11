@@ -80,9 +80,9 @@ export const NOTIFICATION_EVENT_META = Object.freeze([
     }),
     Object.freeze({
         event: NOTIFICATION_EVENT.ANIME_RSS_SUBSCRIBE,
-        label: '番剧 RSS 订阅扫描',
-        description: 'RSS 订阅定时扫描更新结果汇总',
-        actions: Object.freeze(['updated'])
+        label: '番剧 RSS 订阅更新',
+        description: 'RSS 订阅定时扫描更新结果汇总及用户个人追番收藏更新推送',
+        actions: Object.freeze(['updated', 'favorite-updated'])
     }),
     Object.freeze({
         event: NOTIFICATION_EVENT.BANGUMI_IMAGE,

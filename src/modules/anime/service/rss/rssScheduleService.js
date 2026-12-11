@@ -187,17 +187,19 @@ function pushToNotification(data) {
 }
 
 /**
- * 展平并提取订阅任务列表
- * @param {Array<{ id: number, result?: Array<any> }>} data - 原始更新结果
+ * 展平并提取订阅任务列表（保留番剧名称与封面供个人追番通知复用）
+ * @param {Array<{ id: number, name?: string, cover?: string, result?: Array<any> }>} data - 原始更新结果
  * @returns {Array<any>} 展平后的任务项数组
  */
 function smoothArray(data) {
     const resultArr = [];
     const arr = Array.from(data);
-    for (const { id, result } of arr) {
+    for (const { id, name, cover, result } of arr) {
         Array.from(result || []).forEach(tObj => {
             resultArr.push({
                 rssSubsId: id,
+                ...(name !== undefined ? { name } : {}),
+                ...(cover !== undefined ? { cover } : {}),
                 ...tObj
             });
         });

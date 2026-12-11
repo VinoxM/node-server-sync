@@ -214,9 +214,46 @@ export async function pushBroadcastNotification(payload, createBy = 'Server') {
 }
 
 /**
+ * 将用户的扁平追番条目按 rssSubsId 聚合为与 `anime-rss-subscribe` 模板对齐的分组结构
+ * @param {Array<{ rssSubsId: number|string, name?: string, cover?: string, resultId?: number|string, torrent?: string, title?: string, episode?: string|number }>} userItems
+ * @returns {Array<{ id: number, name: string, cover: string, count: number, result: Array<Record<string, any>> }>}
+ */
+function groupRssItemsForNotification(userItems) {
+    const groupedMap = new Map();
+    for (const item of userItems) {
+        const subId = Number(item?.rssSubsId);
+        if (!Number.isInteger(subId) || subId <= 0) continue;
+        if (!groupedMap.has(subId)) {
+            groupedMap.set(subId, {
+                id: subId,
+                name: typeof item?.name === 'string' ? item.name.trim() : '',
+                cover: typeof item?.cover === 'string' ? item.cover.trim() : '',
+                count: 0,
+                result: []
+            });
+        }
+        const group = groupedMap.get(subId);
+        if (!group.name && typeof item?.name === 'string' && item.name.trim()) {
+            group.name = item.name.trim();
+        }
+        if (!group.cover && typeof item?.cover === 'string' && item.cover.trim()) {
+            group.cover = item.cover.trim();
+        }
+        group.result.push({
+            ...(item?.resultId !== undefined && item?.resultId !== null ? { resultId: item.resultId } : {}),
+            title: item?.title ?? '',
+            torrent: item?.torrent ?? '',
+            ...(item?.episode !== undefined && item?.episode !== null ? { episode: item.episode } : {})
+        });
+        group.count = group.result.length;
+    }
+    return Array.from(groupedMap.values());
+}
+
+/**
  * 追番 RSS 订阅更新通知（写扩散 Fan-out on Write）：
  * 为每位收藏了更新番剧的用户分别写入一条 `scope_type = 'user'` 个人通知并精准投递至其在线 SSE 连接
- * @param {string|Array<{ rssSubsId: number|string, torrent?: string, title?: string }>} message
+ * @param {string|Array<{ rssSubsId: number|string, name?: string, cover?: string, resultId?: number|string, torrent?: string, title?: string, episode?: string|number }>} message
  * @param {string} [createBy='Server']
  * @returns {Promise<{ deliveredUsers: number, results: Array<{ uid: number, lastId: number }> }>}
  */
@@ -262,16 +299,24 @@ export async function pushRssSubscription(message, createBy = 'Server') {
 
     const results = [];
     for (const [uid, userItems] of itemsByUid.entries()) {
+        const updated = groupRssItemsForNotification(userItems);
+        const effectRows = userItems.length;
+        const summaryMessage = updated.length === 1 && updated[0].name
+            ? `收藏的《${updated[0].name}》更新了 ${effectRows} 集`
+            : `收藏的 ${updated.length} 部番剧共更新 ${effectRows} 集`;
+
         const { lastId } = await pushUserNotification(uid, {
             channel: NOTIFICATION_CHANNEL.RSS_SUBSCRIPTION,
             event: NOTIFICATION_EVENT.ANIME_RSS_SUBSCRIBE,
             title: '追番订阅更新',
-            message: JSON.stringify(userItems),
+            message: summaryMessage,
             extra: {
-                action: 'updated',
+                action: 'favorite-updated',
                 level: NOTIFICATION_LEVEL.INFO,
-                count: userItems.length,
-                items: userItems
+                effectRows,
+                count: effectRows,
+                matchedSubsCount: updated.length,
+                updated
             }
         }, createBy);
         results.push({ uid, lastId });
