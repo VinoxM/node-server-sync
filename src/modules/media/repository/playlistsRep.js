@@ -78,6 +78,16 @@ export default {
     },
 
     /**
+     * 根据播单 ID 查询其所属分类的隔离类型（0=普通, 1=私密）
+     * @param {number|string} playlistId - 播单 ID
+     * @returns {Promise<{ type: number }|null>}
+     */
+    selectCategoryTypeByPlaylistId: (playlistId) => {
+        const sql = `SELECT c.type AS type FROM playlists p LEFT JOIN categories c ON p.category_id = c.id WHERE p.id = ?`;
+        return __sqliteDB.selectOne(sql, [playlistId], null, dbName);
+    },
+
+    /**
      * 根据播单标题与分类 ID 查询单条记录
      * @param {string} title - 播单标题
      * @param {number} categoryId - 分类 ID

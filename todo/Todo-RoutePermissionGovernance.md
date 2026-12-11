@@ -353,7 +353,8 @@ export default defineRoutes({
 | [`media/manage/tagManageApi.js`](../src/api/routes/media/manage/tagManageApi.js) | 全部 1 个接口 | `authManage(PERMISSION.MEDIA_MANAGE)` | Phase 2A 直接接线 |
 | [`media/manage/optionsManageApi.js`](../src/api/routes/media/manage/optionsManageApi.js) | `/updateOne` | `authManage(PERMISSION.MEDIA_MANAGE)` | Phase 2A 直接接线 |
 | | `/getAllOptions` | `authManage(PERMISSION.MEDIA_MANAGE)` | **`[需前端补Token + 未登录隐藏 mediaManage/options 路由]`**（方案 A 三档） |
-| [`media/manage/playlistManageApi.js`](../src/api/routes/media/manage/playlistManageApi.js) | 全部 12 个接口（含 `/getByVideo`, `/getSearch`） | `defaults`: `authManage(PERMISSION.MEDIA_MANAGE, { conditionalPermissions: [whenInside -> MEDIA_INSIDE] })` | `node-manage` 全部调用均已带 Token；同时防止仅有 `MEDIA_MANAGE` 无 `MEDIA_INSIDE` 的角色访问私密播单 |
+| [`media/manage/playlistManageApi.js`](../src/api/routes/media/manage/playlistManageApi.js) | `/getByVideo`, `/getSearch`, `/videos` (3 个) | `needAuthWhenInside([NEED_AUTH_CLIENT.MANAGE])`（`/getByVideo` 叠加 `ensureVideoAccess`，`/videos` 叠加 `ensurePlaylistAccess` BOLA 校验） | 非私密支持未登录预览；私密主题/私密资源强制校验 `MANAGE + MEDIA_INSIDE` |
+| | 其余 9 个管理/写接口 | `defaults`: `authManage(PERMISSION.MEDIA_MANAGE, { conditionalPermissions: [whenInside -> MEDIA_INSIDE] })` | 写操作强校验 `MEDIA_MANAGE`，私密主题叠加 `MEDIA_INSIDE` |
 | [`media/manage/policyManageApi.js`](../src/api/routes/media/manage/policyManageApi.js) | `/getRules`, `/addRule`, `/removeRule` (3 个) | `defaults`: `authManage(PERMISSION.MEDIA_MANAGE)` | **`[需前端补Token]`**（方案 A 三档） |
 | [`media/manage/storageManageApi.js`](../src/api/routes/media/manage/storageManageApi.js) | 6 个管理/写接口 | `defaults`: `authManage(PERMISSION.MEDIA_MANAGE)` | Phase 2A 直接接线 |
 | | `/getInfo`, `/multiStatus` (2 个) | `authOptional([NEED_AUTH_CLIENT.MANAGE])` + `ensureVideoAccess(req, videoId, [MANAGE])` | **`[需前端补Token]`**（方案 A 一档：普通视频免登预览，私密视频强校验 `MANAGE + MEDIA_INSIDE`） |

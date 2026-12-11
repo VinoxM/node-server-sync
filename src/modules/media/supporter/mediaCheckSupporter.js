@@ -5,6 +5,7 @@ import { hasAllPermissions } from '#modules/account/utils/rbacUtil.js';
 import { assertValidPermissions } from '#modules/account/utils/authPolicyUtil.js';
 import { resolveRequestActor } from '#api/core/authEngine.js';
 import { MEDIA_CATEGORY_TYPE } from '#modules/media/constants/mediaConst.js';
+import playlistsRep from '#modules/media/repository/playlistsRep.js';
 import videosRep from '#modules/media/repository/videosRep.js';
 
 /**
@@ -69,23 +70,7 @@ export function needAuthWhenInside(clients = DEFAULT_INSIDE_AUTH_CLIENTS, extraP
     });
 }
 
-/**
- * 按视频所属分类的隔离类型执行资源级纵深鉴权（BOLA）：
- * - 普通分类视频 (`categories.type === 0`) 或视频不存在：直接放行（不影响游客播放普通视频）
- * - 私密分类视频 (`categories.type === 1`)：基于统一 `req.actor`（实时 RBAC）强制校验登录态(401)、
- *   客户端白名单(401)、特权客户端基线权限(403)及 `PERMISSION.MEDIA_INSIDE`(403)
- * @param {import('#types/routeTypes.d.ts').ApiRequest} req - Express 请求对象
- * @param {number|string} videoId - 视频 ID
- * @param {readonly string[]} [allowedClients] - 允许访问的客户端白名单
- * @returns {Promise<void>}
- */
-export async function ensureVideoAccess(req, videoId, allowedClients = DEFAULT_INSIDE_AUTH_CLIENTS) {
-    if (__isBlank(videoId)) return;
-    const row = await videosRep.selectCategoryTypeByVideoId(videoId);
-    if (!row || row.type !== MEDIA_CATEGORY_TYPE.INSIDE) {
-        return;
-    }
-
+async function assertInsideActorAccess(req, allowedClients) {
     const actor = req?.actor || await resolveRequestActor(req, { optional: true });
     if (req && !req.actor) {
         req.actor = actor;
@@ -104,6 +89,44 @@ export async function ensureVideoAccess(req, videoId, allowedClients = DEFAULT_I
     if (req && actor.userInfo) {
         req.userInfo = { ...actor.userInfo };
     }
+}
+
+/**
+ * 按视频所属分类的隔离类型执行资源级纵深鉴权（BOLA）：
+ * - 普通分类视频 (`categories.type === 0`) 或视频不存在：直接放行（不影响游客播放普通视频）
+ * - 私密分类视频 (`categories.type === 1`)：基于统一 `req.actor`（实时 RBAC）强制校验登录态(401)、
+ *   客户端白名单(401)、特权客户端基线权限(403)及 `PERMISSION.MEDIA_INSIDE`(403)
+ * @param {import('#types/routeTypes.d.ts').ApiRequest} req - Express 请求对象
+ * @param {number|string} videoId - 视频 ID
+ * @param {readonly string[]} [allowedClients] - 允许访问的客户端白名单
+ * @returns {Promise<void>}
+ */
+export async function ensureVideoAccess(req, videoId, allowedClients = DEFAULT_INSIDE_AUTH_CLIENTS) {
+    if (__isBlank(videoId)) return;
+    const row = await videosRep.selectCategoryTypeByVideoId(videoId);
+    if (!row || row.type !== MEDIA_CATEGORY_TYPE.INSIDE) {
+        return;
+    }
+    await assertInsideActorAccess(req, allowedClients);
+}
+
+/**
+ * 按播单所属分类的隔离类型执行资源级纵深鉴权（BOLA）：
+ * - 普通分类播单 (`categories.type === 0`) 或播单不存在：直接放行
+ * - 私密分类播单 (`categories.type === 1`)：强制校验登录态(401)、客户端白名单(401)、
+ *   特权客户端基线权限(403)及 `PERMISSION.MEDIA_INSIDE`(403)
+ * @param {import('#types/routeTypes.d.ts').ApiRequest} req - Express 请求对象
+ * @param {number|string} playlistId - 播单 ID
+ * @param {readonly string[]} [allowedClients] - 允许访问的客户端白名单
+ * @returns {Promise<void>}
+ */
+export async function ensurePlaylistAccess(req, playlistId, allowedClients = DEFAULT_INSIDE_AUTH_CLIENTS) {
+    if (__isBlank(playlistId)) return;
+    const row = await playlistsRep.selectCategoryTypeByPlaylistId(playlistId);
+    if (!row || row.type !== MEDIA_CATEGORY_TYPE.INSIDE) {
+        return;
+    }
+    await assertInsideActorAccess(req, allowedClients);
 }
 
 /**

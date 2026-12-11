@@ -15,16 +15,19 @@ import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
 import { PERMISSION } from '#modules/account/constants/permissionConst.js';
 import { authManage } from '#modules/account/utils/authPolicyUtil.js';
 import {
+    ensurePlaylistAccess,
     ensureVideoAccess,
     insideConditionalPermission,
     isInsideRequest,
-    managementSupporter
+    managementSupporter,
+    needAuthWhenInside
 } from '#modules/media/supporter/mediaCheckSupporter.js';
 
 const { POST } = apiMethodConst;
 const needManagePlaylistAuth = authManage(PERMISSION.MEDIA_MANAGE, {
     conditionalPermissions: [insideConditionalPermission]
 });
+const needInsidePlaylistPreviewAuth = needAuthWhenInside([NEED_AUTH_CLIENT.MANAGE]);
 const { checkInsideSecret } = managementSupporter;
 
 /**
@@ -39,11 +42,12 @@ export default defineRoutes({
     },
 
     /**
-     * 根据视频 ID 查询所属播单列表
+     * 根据视频 ID 查询所属播单列表（非私密支持未登录预览；私密主题或私密视频强制校验 MANAGE + MEDIA_INSIDE）
      * 请求体参数：{ videoId: number }
      */
     '/getByVideo': {
         method: POST,
+        needAuth: needInsidePlaylistPreviewAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotBlank(req, 'videoId'),
         callback: async (/** @type {ApiRequest} */ req) => {
@@ -53,11 +57,12 @@ export default defineRoutes({
     },
 
     /**
-     * 分页多条件检索播单列表
+     * 分页多条件检索播单列表（非私密支持未登录预览；私密主题强制校验 MANAGE + MEDIA_INSIDE）
      * 请求体参数：{ categoryId?: number, title?: string, pageNum?: number, pageSize?: number }
      */
     '/getSearch': {
         method: POST,
+        needAuth: needInsidePlaylistPreviewAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req),
         callback: async (/** @type {ApiRequest} */ req) => searchPlaylist(req.body, isInsideRequest(req))
     },
@@ -96,14 +101,18 @@ export default defineRoutes({
     },
 
     /**
-     * 获取指定播单关联的视频列表
+     * 获取指定播单关联的视频列表（非私密支持未登录预览；私密主题或私密播单强制校验 MANAGE + MEDIA_INSIDE）
      * 请求体参数：{ id: number }
      */
     '/videos': {
         method: POST,
+        needAuth: needInsidePlaylistPreviewAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkInsideSecret(req)
             && checkBodyKeyNotBlank(req, 'id'),
-        callback: async (/** @type {ApiRequest} */ req) => getPlaylistById(req.body.id)
+        callback: async (/** @type {ApiRequest} */ req) => {
+            await ensurePlaylistAccess(req, req.body.id, [NEED_AUTH_CLIENT.MANAGE]);
+            return getPlaylistById(req.body.id);
+        }
     },
 
     /**
