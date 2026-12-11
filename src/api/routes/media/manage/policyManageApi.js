@@ -3,6 +3,8 @@ import apiMethodConst from '#constants/apiMethodConst.js';
 import { checkBodyKeyNotBlank, checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
 import { getFilterRulesByCategory, handleFilterRule } from '#modules/media/service/mediaFilterService.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { authManage } from '#modules/account/utils/authPolicyUtil.js';
 import { managementSupporter } from '#modules/media/supporter/mediaCheckSupporter.js';
 
 const { POST } = apiMethodConst;
@@ -10,13 +12,13 @@ const { needSecret } = managementSupporter;
 
 /**
  * 媒体后台策略规则管理路由模块 (`/media/manage/policy/*`)
- * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后在 defaults 统一收口为 authManage(PERMISSION.MEDIA_MANAGE)
  */
 export default defineRoutes({
     basePath: '/media/manage/policy',
     defaults: {
         allowCIDR,
-        needSecret
+        needSecret,
+        needAuth: authManage(PERMISSION.MEDIA_MANAGE)
     },
 
     /**

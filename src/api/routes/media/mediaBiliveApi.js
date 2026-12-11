@@ -26,7 +26,8 @@ export default defineRoutes({
     basePath: '/media/bilive',
     defaults: {
         allowCIDR,
-        needSecret
+        needSecret,
+        needAuth
     },
 
     /**
@@ -42,7 +43,6 @@ export default defineRoutes({
 
     /**
      * 查询录制器监控的全部直播间列表 (代理远程 Basic 接口)
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.MEDIA_MANAGE)
      */
     '/record/api/room': {
         method: POST,
@@ -54,7 +54,6 @@ export default defineRoutes({
     /**
      * 查询录制切片文件信息
      * 请求体参数：{ filePath: string }
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.MEDIA_MANAGE)
      */
     '/record/api/file': {
         method: POST,
@@ -65,7 +64,6 @@ export default defineRoutes({
     /**
      * 分页检索直播流历史记录
      * 请求体参数：{ roomId?: string|number, hostName?: string, pageSize: number, pageNum: number }
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.MEDIA_MANAGE)
      */
     '/record/searchStream': {
         method: POST,
@@ -76,7 +74,6 @@ export default defineRoutes({
     /**
      * 获取关播事件原始详细数据
      * 请求体参数：{ streamId: number }
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.MEDIA_MANAGE)
      */
     '/record/getStreamEndedEventData': {
         method: POST,
@@ -86,7 +83,6 @@ export default defineRoutes({
 
     /**
      * 获取录制分类下的常用标签及使用频次
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.MEDIA_MANAGE)
      */
     '/record/getBiliveRecordTags': {
         method: POST,
@@ -99,7 +95,6 @@ export default defineRoutes({
      */
     '/record/initStreamVideo': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['streamId']),
         callback: (/** @type {ApiRequest} */ req) => initStreamVideo(req.body['streamId'], req.body['tags'])
     },
@@ -110,7 +105,6 @@ export default defineRoutes({
      */
     '/record/deleteStream': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['streamId']),
         callback: (/** @type {ApiRequest} */ req) => deleteStream(req.body['streamId'])
     },
@@ -118,7 +112,6 @@ export default defineRoutes({
     /**
      * 获取指定直播流下的全部切片文件列表
      * 请求体参数：{ streamId: number }
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.MEDIA_MANAGE)
      */
     '/record/getStreamFiles': {
         method: POST,
@@ -132,7 +125,6 @@ export default defineRoutes({
      */
     '/record/uploadFileToMedia': {
         method: POST,
-        needAuth,
         maybeStream: true,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['fileId']),
         callback: (/** @type {ApiRequest} */ req) => uploadFileToMediaByFileId(req.body['fileId'])
@@ -144,7 +136,6 @@ export default defineRoutes({
      */
     '/record/deletePhysicFile': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['fileId']),
         callback: (/** @type {ApiRequest} */ req) => removeFileByFileId(req.body['fileId'], true)
     },
@@ -155,7 +146,6 @@ export default defineRoutes({
      */
     '/record/deleteFile': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['fileId']),
         callback: (/** @type {ApiRequest} */ req) => deleteFile(req.body['fileId'], true)
     },
@@ -166,7 +156,6 @@ export default defineRoutes({
      */
     '/record/closeReadyToEndStream': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['streamId']),
         callback: (/** @type {ApiRequest} */ req) => closeReadyToEndStream(req.body['streamId'])
     },
@@ -177,7 +166,6 @@ export default defineRoutes({
      */
     '/record/autoSyncStream': {
         method: POST,
-        needAuth,
         maybeStream: true,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['streamId']),
         callback: (/** @type {ApiRequest} */ req) => syncStreamToMediaStorage(req.body['streamId'])
@@ -189,7 +177,6 @@ export default defineRoutes({
      */
     '/record/stopAutoSync': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['streamId']),
         callback: (/** @type {ApiRequest} */ req) => stopAutoSync(req.body['streamId'])
     }

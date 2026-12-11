@@ -3,7 +3,7 @@ import { getLatestStorageSummaryWithClients, storageSummaryDimensions } from '#m
 import apiMethodConst from '#constants/apiMethodConst.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
 import { PERMISSION } from '#modules/account/constants/permissionConst.js';
-import { authManage } from '#modules/account/utils/authPolicyUtil.js';
+import { authManage, authPublic } from '#modules/account/utils/authPolicyUtil.js';
 
 const { POST, GET } = apiMethodConst;
 
@@ -30,11 +30,11 @@ export default defineRoutes({
     },
 
     /**
-     * 查询最新一条存储快照并按 MinIO 客户端标签聚类维度
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.OPS_STORAGE_READ)
+     * 查询最新一条存储快照并按 MinIO 客户端标签聚类维度（内网免登只读概览，受 allowCIDR + needSecret 保护）
      */
     '/storage/getLatestDimensions': {
         method: GET,
+        needAuth: authPublic(),
         ignoreAccessPrint: true,
         ignoreReturnPrint: true,
         callback: () => getLatestStorageSummaryWithClients()

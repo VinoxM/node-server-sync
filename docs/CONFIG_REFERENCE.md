@@ -52,7 +52,7 @@
 | `api.defaultSecret` | `string` | — | 是 | 是 | 未显式声明 needSecret 路由使用的默认通信签名密钥 |
 | `api.apiDisabled` | `regex[]` | `[]` | 是 | 否 | 全局禁用的 API 路径正则表达式列表 |
 | `api.allowHosts` | `string[]` | `[]` | 是 | 否 | 全局允许访问来源 CIDR / 主机白名单（可选） |
-| `api.authAuditMode` | `'off' \| 'warn' \| 'strict'` | `"warn"` | 否 | 否 | 路由启动期 Default Deny 鉴权审计模式（warn 打印告警，strict 缺漏 needAuth 直接阻断启动） |
+| `api.authAuditMode` | `'off' \| 'warn' \| 'strict'` | `"strict"` | 否 | 否 | 路由启动期 Default Deny 鉴权审计模式（默认 strict 缺漏 needAuth 直接阻断启动，warn 仅打印告警） |
 | `api.tokenBucket.config.enable` | `boolean` | `false` | 否 | 否 | 是否启用令牌桶限流器 |
 | `api.tokenBucket.config.initSize` | `number` | `10` | 否 | 否 | 令牌桶初始令牌数 |
 | `api.tokenBucket.config.maxSize` | `number` | `100` | 否 | 否 | 令牌桶最大容量 |

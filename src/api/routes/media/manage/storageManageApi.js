@@ -11,12 +11,14 @@ import { getTaskInfoAndDownloadStatus, removeTask } from '#modules/media/service
 import videosRep from '#modules/media/repository/videosRep.js';
 import videoMinioRep from '#modules/media/repository/videoMinioRep.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
+import { NEED_AUTH_CLIENT } from '#constants/authorizationConst.js';
 import { PERMISSION } from '#modules/account/constants/permissionConst.js';
-import { authManage } from '#modules/account/utils/authPolicyUtil.js';
-import { managementSupporter } from '#modules/media/supporter/mediaCheckSupporter.js';
+import { authManage, authOptional } from '#modules/account/utils/authPolicyUtil.js';
+import { ensureVideoAccess, managementSupporter } from '#modules/media/supporter/mediaCheckSupporter.js';
 
 const { POST } = apiMethodConst;
 const needAuth = authManage(PERMISSION.MEDIA_MANAGE);
+const optionalManageAuth = authOptional({ clients: [NEED_AUTH_CLIENT.MANAGE] });
 const { needSecret } = managementSupporter;
 
 /**
@@ -26,18 +28,23 @@ export default defineRoutes({
     basePath: '/media/manage/storage',
     defaults: {
         allowCIDR,
-        needSecret
+        needSecret,
+        needAuth
     },
 
     /**
      * 查询指定视频关联的全部 MinIO 资源及任务详情
      * 请求体参数：{ videoId: number }
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.MEDIA_MANAGE)
+     * 普通视频支持内网免登预览；私密视频强制校验 MANAGE + MEDIA_INSIDE（BOLA）
      */
     '/getInfo': {
         method: POST,
+        needAuth: optionalManageAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'videoId'),
-        callback: (/** @type {ApiRequest} */ req) => searchMinio(req.body['videoId'])
+        callback: async (/** @type {ApiRequest} */ req) => {
+            await ensureVideoAccess(req, req.body['videoId'], [NEED_AUTH_CLIENT.MANAGE]);
+            return searchMinio(req.body['videoId']);
+        }
     },
 
     /**
@@ -46,7 +53,6 @@ export default defineRoutes({
      */
     '/create': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['videoId', 'type', 'uri']),
         callback: (/** @type {ApiRequest} */ req) => createMinioManually(req.body)
     },
@@ -57,7 +63,6 @@ export default defineRoutes({
      */
     '/updateOriginUri': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['id', 'uri']),
         callback: (/** @type {ApiRequest} */ req) => updateMinioOriginUri(req.body['id'], req.body['uri'])
     },
@@ -68,7 +73,6 @@ export default defineRoutes({
      */
     '/delete': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'id'),
         callback: (/** @type {ApiRequest} */ req) => deleteVideoMinio(req.body['id'])
     },
@@ -79,7 +83,6 @@ export default defineRoutes({
      */
     '/retryIngest': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'id'),
         callback: (/** @type {ApiRequest} */ req) => retryMinio(req.body['id'])
     },
@@ -90,7 +93,6 @@ export default defineRoutes({
      */
     '/updateTitleOrSort': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'id'),
         callback: (/** @type {ApiRequest} */ req) => updateMinioTitleAndSort(req.body)
     },
@@ -98,10 +100,11 @@ export default defineRoutes({
     /**
      * 复合轮询多任务与视频 MinIO 资源实时状态
      * 请求体参数：{ videoId: number, taskIds?: number[], sourceIds?: number[] }
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.MEDIA_MANAGE)
+     * 普通视频支持内网免登预览；私密视频强制校验 MANAGE + MEDIA_INSIDE（BOLA）
      */
     '/multiStatus': {
         method: POST,
+        needAuth: optionalManageAuth,
         ignoreAccessPrint: true,
         ignoreReturnPrint: true,
         preCheck: (/** @type {ApiRequest} */ req) => {
@@ -113,8 +116,9 @@ export default defineRoutes({
             }
         },
         callback: async (/** @type {ApiRequest} */ req) => {
-            const result = { tasks: {}, sources: {}, videoStatus: null, videoTotalSize: null };
             const { videoId, taskIds = [], sourceIds = [] } = req.body;
+            await ensureVideoAccess(req, videoId, [NEED_AUTH_CLIENT.MANAGE]);
+            const result = { tasks: {}, sources: {}, videoStatus: null, videoTotalSize: null };
             await Promise.all([
                 videosRep.selectOne(videoId).then(video => { result.videoStatus = video?.status ?? null; result.videoTotalSize = video?.totalSize ?? null; }),
                 videoMinioRep.selectByMinioIds(sourceIds).then(({ data }) => data?.forEach(d => result.sources[d.id] = { status: d.status, size: d.objectSize })),
@@ -130,7 +134,6 @@ export default defineRoutes({
      */
     '/deleteTask': {
         method: POST,
-        needAuth,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeyNotBlank(req, 'taskId'),
         callback: (/** @type {ApiRequest} */ req) => removeTask(req.body['taskId'])
     }

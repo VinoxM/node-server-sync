@@ -17,12 +17,12 @@ export default defineRoutes({
     basePath: '/anime/rss/fonts',
     defaults: {
         allowCIDR,
-        needSecret
+        needSecret,
+        needAuth
     },
 
     /**
      * 获取全量已持久化的字体库列表
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.ANIME_MANAGE)
      */
     '/getAll': {
         method: POST,
@@ -46,7 +46,6 @@ export default defineRoutes({
      */
     '/addOne': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['title', 'minioLink']),
         callback: req => rssFontsRep.insertOne(req.body['title'], req.body['minioLink'])
     },
@@ -57,7 +56,6 @@ export default defineRoutes({
      */
     '/updateOne': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['id', 'title', 'minioLink']),
         callback: req => rssFontsRep.updateOne(req.body['id'], req.body['title'], req.body['minioLink'])
     },
@@ -68,7 +66,6 @@ export default defineRoutes({
      */
     '/delOne': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeyNotBlank(req, 'id'),
         callback: req => rssFontsRep.deleteOne(req.body['id'])
     }

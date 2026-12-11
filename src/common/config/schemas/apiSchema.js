@@ -36,9 +36,9 @@ export default defineConfigSection({
             hotReload: true
         },
         authAuditMode: {
-            schema: z.enum(['off', 'warn', 'strict']).default('warn'),
+            schema: z.enum(['off', 'warn', 'strict']).default('strict'),
             typeLabel: "'off' | 'warn' | 'strict'",
-            description: '路由启动期 Default Deny 鉴权审计模式（warn 打印告警，strict 缺漏 needAuth 直接阻断启动）',
+            description: '路由启动期 Default Deny 鉴权审计模式（默认 strict 缺漏 needAuth 直接阻断启动，warn 仅打印告警）',
             hotReload: false
         },
         'tokenBucket.config.enable': {

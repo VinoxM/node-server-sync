@@ -19,12 +19,12 @@ export default defineRoutes({
     basePath: '/anime/rss',
     defaults: {
         allowCIDR,
-        needSecret
+        needSecret,
+        needAuth
     },
 
     /**
      * 获取全局配置的 RSS 标题过滤正则规则列表
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.ANIME_MANAGE)
      */
     '/getRssMatchers': {
         method: GET,
@@ -33,7 +33,6 @@ export default defineRoutes({
 
     /**
      * 获取全局配置的集数/话数提取正则模板列表
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.ANIME_MANAGE)
      */
     '/getEpisodeMatchers': {
         method: GET,
@@ -45,7 +44,6 @@ export default defineRoutes({
      */
     '/getCardFailedViews': {
         method: GET,
-        needAuth,
         ignoreAccessPrint: true,
         ignoreReturnPrint: true,
         callback: () => getRssCardFailedViews()
@@ -57,7 +55,6 @@ export default defineRoutes({
      */
     '/getSubjectSubscribe': {
         method: POST,
-        needAuth,
         preCheck: (req) => checkBodyKeyNotBlank(req, 'subjectId'),
         callback: req => getSubscribeBySubjectId(req.body.subjectId)
     },
@@ -68,7 +65,6 @@ export default defineRoutes({
      */
     '/initSubjectSubscribe': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeyNotBlank(req, 'subjectId'),
         callback: req => {
             const { subjectId } = req.body;
@@ -82,7 +78,6 @@ export default defineRoutes({
      */
     '/updateSubscribe': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['subsId', 'startTime'])
             && checkBodyKeyMatch(req, 'goon', [/[01]/])
             && checkBodyKeysExists(req, ['url', 'regex']),
@@ -95,7 +90,6 @@ export default defineRoutes({
      */
     '/subscribeTest': {
         method: POST,
-        needAuth,
         preCheck: (req) => checkBodyKeyNotBlank(req, 'url'),
         callback: async (req) => {
             const results = await analysisRssSubscribe({ regex: req.body.regex, url: req.body.url });
@@ -109,7 +103,6 @@ export default defineRoutes({
      */
     '/getSubjectSubscribeTasks': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeyNotBlank(req, 'subjectId'),
         callback: req => getSubjectSubscribeTasks(req.body.subjectId)
     }

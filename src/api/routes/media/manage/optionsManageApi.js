@@ -17,12 +17,12 @@ export default defineRoutes({
     basePath: '/media/manage/options',
     defaults: {
         allowCIDR,
-        needSecret
+        needSecret,
+        needAuth: authManage(PERMISSION.MEDIA_MANAGE)
     },
 
     /**
      * 获取媒体模块全量配置项
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.MEDIA_MANAGE)
      */
     '/getAllOptions': {
         method: POST,
@@ -35,7 +35,6 @@ export default defineRoutes({
      */
     '/updateOne': {
         method: POST,
-        needAuth: authManage(PERMISSION.MEDIA_MANAGE),
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['id', 'value', 'description']),
         callback: (/** @type {ApiRequest} */ req) => updateOption(req.body.id, req.body.description, req.body.value)
     }

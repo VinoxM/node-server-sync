@@ -369,16 +369,13 @@ export default defineRoutes({
 | [`anime/animeImagesApi.js`](../src/api/routes/anime/animeImagesApi.js) | 全部 3 个图片代理接口 | `defaults`: `authPublic()` | 公开静态/代理图片 |
 | [`anime/subjectApi.js`](../src/api/routes/anime/subjectApi.js) | `/getSeasons` | `authPublic()` | **`node-anime` 游客筛选页调用**，必须公开 |
 | | 其余 12 个后台番剧管理接口 | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | 模块级 `defaults` 收口 |
-| [`anime/rss/rssApi.js`](../src/api/routes/anime/rss/rssApi.js) | 6 个管理接口 | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | Phase 2A 直接接线 |
-| | `/getRssMatchers`, `/getEpisodeMatchers` (2 个) | `authPublic()`（方案 A 二档：内网免登只读概览，`allowCIDR + needSecret`） | Phase 2B 直接声明 `authPublic()` |
+| [`anime/rss/rssApi.js`](../src/api/routes/anime/rss/rssApi.js) | 全部 8 个接口（含 `/getRssMatchers`, `/getEpisodeMatchers`） | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | 模块级 `defaults` 全量收口 |
 | [`anime/rss/rssEpisodeApi.js`](../src/api/routes/anime/rss/rssEpisodeApi.js) | 全部 7 个接口 | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | 模块级 `defaults` 收口 |
-| [`anime/rss/rssFontsApi.js`](../src/api/routes/anime/rss/rssFontsApi.js) | `/addOne`, `/updateOne`, `/delOne` (3 个) | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | Phase 2A 直接接线 |
-| | `/getAll` | `authPublic()`（方案 A 二档：内网免登只读概览，`allowCIDR + needSecret`） | Phase 2B 直接声明 `authPublic()` |
+| [`anime/rss/rssFontsApi.js`](../src/api/routes/anime/rss/rssFontsApi.js) | `/getAll`, `/addOne`, `/updateOne`, `/delOne` (4 个) | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | 模块级 `defaults` 收口 |
 | | `/getFonts` | `authPublic()` | 供播放器字体查询使用 |
 | [`anime/rss/rssRegexApi.js`](../src/api/routes/anime/rss/rssRegexApi.js) | 全部 2 个接口 | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | 模块级 `defaults` 收口 |
 | [`anime/rss/rssResultApi.js`](../src/api/routes/anime/rss/rssResultApi.js) | 全部 6 个接口 | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | 模块级 `defaults` 收口 |
-| [`anime/rss/rssSubtitleApi.js`](../src/api/routes/anime/rss/rssSubtitleApi.js) | 6 个管理/写接口 | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | 模块级 `defaults` 收口 |
-| | `/getSubtitleMatchers` | `authPublic()`（方案 A 二档：内网免登只读概览，`allowCIDR + needSecret`） | Phase 2B 直接声明 `authPublic()` |
+| [`anime/rss/rssSubtitleApi.js`](../src/api/routes/anime/rss/rssSubtitleApi.js) | 全部 7 个接口（含 `/getSubtitleMatchers`） | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | 模块级 `defaults` 全量收口 |
 | [`anime/rss/rssTaskApi.js`](../src/api/routes/anime/rss/rssTaskApi.js) | `/deleteTask`, `/deleteTaskBatch`, `/pauseTask`, `/resumeTask`, `/completeTask` (5 个) | `defaults`: `authManage(PERMISSION.ANIME_MANAGE)` | Phase 2A 直接接线 |
 | | `/taskInfo` | `authAuthenticated([MANAGE, ANIME], { conditionalPermissions: [whenClientManage -> ANIME_MANAGE] })` | 双端共享：后台要求 `ANIME_MANAGE`，番剧端保持普通用户可读 |
 | | `/addTask` | `authAuthenticated([ANIME])`（待确认是否收紧为 `ANIME_MANAGE`） | 番剧端触发补番任务 |
@@ -415,7 +412,7 @@ export default defineRoutes({
 | :--- | :--- | :--- | :--- | :--- |
 | **一档：对象级私密预览（BOLA）** | `src/api/mediaService.js` | `getStorageInfo`, `getMultiStorageStatus` | `/media/manage/storage/getInfo`, `/multiStatus` → `authOptional([MANAGE])` + `ensureVideoAccess(req, videoId, [MANAGE])` | **必改**：补 `generateAuthOptions`（未登录预览普通视频，已登录管理员可看私密视频） |
 | **二档：非敏感内网只读概览** | `src/api/commonService.js` | `getLatestDimensions` | `GET /summary/storage/getLatestDimensions` → `authPublic()`（已有 `allowCIDR + needSecret`） | 可保持免登调用（无需阻断首页预览） |
-| **二档：非敏感内网只读概览** | `src/api/animeService.js` | `getRssMatchers`, `getEpisodeMatchers`, `getSubtitleMatchers`, `getAll` (fonts) | `/anime/rss/*` 共 4 个只读接口 → `authPublic()`（已有 `allowCIDR + needSecret`） | 可保持免登调用 |
+| **三档：强登录 + `authManage`** | `src/api/animeService.js` | `getRssMatchers`, `getEpisodeMatchers`, `getSubtitleMatchers`, `getAll` (fonts) | `/anime/rss/*` 共 4 个只读管理接口 → `authManage(PERMISSION.ANIME_MANAGE)` | **必改**：补 `generateAuthOptions`（均仅在已登录的 `/anime` 管理页调用） |
 | **三档：强登录 + `authManage`** | `src/api/commonService.js` | `getSupportedSshExecutors` | `GET /common/getSupportedSshExecutors` → `authManage(PERMISSION.OPS_SYSTEM_READ)` | **必改**：补 `generateAuthOptions` |
 | **三档：强登录 + `authManage`** | `src/api/mediaService.js` | `getPolicyRules`, `addPolicyRule`, `removePolicyRule` | `/media/manage/policy/*` (3 个) → `authManage(PERMISSION.MEDIA_MANAGE)` | **必改**：补 `generateAuthOptions` |
 | **三档：强登录 + `authManage`** | `src/api/mediaService.js` | `getAllOptions` | `/media/manage/options/getAllOptions` → `authManage(PERMISSION.MEDIA_MANAGE)` | **必改**：补 `generateAuthOptions` + 未登录隐藏 `mediaManage/options` 路由 |
@@ -429,7 +426,7 @@ export default defineRoutes({
 - `mediaManage/options` 页面路由：未登录时隐藏（菜单与路由守卫同步收紧）；
 - `biliveManage/streamRecord` 页面路由：未登录时隐藏（菜单与路由守卫同步收紧，配合后端将 `mediaBiliveApi` 全部管理接口统一收紧为登录 + `MEDIA_MANAGE`）。
 
-> 实施 Phase 2B 时，按规范在 `node-manage/todo/` 同步维护对应联调文档并互相引用。
+> 跨仓库联调文档：[`../node-manage/todo/Todo-RoutePermissionGovernance.md`](../../node-manage/todo/Todo-RoutePermissionGovernance.md)（Phase 2B 已完成落地与构建验证）。
 
 ---
 
@@ -466,15 +463,15 @@ export default defineRoutes({
 
 ### Phase 2B：跨仓库联调收口（方案 A 三档分级 + `node-manage` 联动后关闭白名单）
 
-- [ ] **2B.1 前端补齐认证头与未登录态隐藏**（待联调）：
-  - 在 `node-manage` 为一档（`getStorageInfo` / `getMultiStorageStatus`）、三档（`getSupportedSshExecutors`、`policy/*`、`getAllOptions`、`biliveRecord` 6 个查询）及双通道（`preCheckVideo` / `createVideo` / `checkPolicy`）补齐 `generateAuthOptions(options)`；
-  - `AuthorManager` 页面未登录时隐藏 `clean` 按钮；
-  - 未登录时隐藏 `mediaManage/options` 与 `biliveManage/streamRecord` 页面路由及菜单入口。
-- [ ] **2B.2 后端按方案 A 三档收口并清空 Pending 白名单**（待联调）：
-  - 一档（BOLA 预览）：`storageManageApi` 的 `/getInfo`、`/multiStatus` 设为 `authOptional([MANAGE])` + 入口调用 `ensureVideoAccess(req, videoId, [MANAGE])`；
-  - 二档（内网只读概览）：`/summary/storage/getLatestDimensions`、`rssApi/get*Matchers`、`rssSubtitleApi/getSubtitleMatchers`、`rssFontsApi/getAll` 显式声明 `authPublic()`；
-  - 三档（强管控）：`/common/getSupportedSshExecutors` 挂 `OPS_SYSTEM_READ`，`policyManageApi/*`、`optionsManageApi/getAllOptions`、`mediaBiliveApi` 剩余 6 个接口全部收紧为 `authManage(PERMISSION.MEDIA_MANAGE)`；
-  - 清空 `PHASE_2B_PENDING_ROUTES`，并将默认 `api.authAuditMode` 升级为 `'strict'`。
+- [x] **2B.1 前端补齐认证头与未登录态隐藏**：
+  - 在 `node-manage`（[`commonService.js`](../../node-manage/src/api/commonService.js)、[`animeService.js`](../../node-manage/src/api/animeService.js)、[`mediaService.js`](../../node-manage/src/api/mediaService.js)）为一档（`getStorageInfo` / `getMultiStorageStatus`）、三档（`getSupportedSshExecutors`、`getRssMatchers` / `getEpisodeMatchers` / `getSubtitleMatchers` / `rssFonts.getAll`、`policy/*`、`getAllOptions`、`biliveRecord` 6 个查询）及双通道（`preCheckVideo` / `createVideo` / `checkPolicy`）全量补齐 `generateAuthOptions(options)`；
+  - [`AuthorManager.vue`](../../node-manage/src/components/media/AuthorManager.vue)：未登录时同步隐藏桌面端 `#actions` 中的 `Clean` 与 `Add Author` 按钮（与移动端 `#fabs` 对齐）；
+  - [`useAside.js`](../../node-manage/src/composables/useAside.js)、[`routes.js`](../../node-manage/src/router/routes.js) 与 [`LiveRoomCard.vue`](../../node-manage/src/components/dashboard/LiveRoomCard.vue)：未登录时隐藏 `media/options`、`media/policy`、`bilive/*`（含 `stream-record`、`live-room`、`record-file` 及首页 `LiveRoomCard`）与 `/sshExecutor` 路由/菜单入口，并通过 `npm run build` 验证。
+- [x] **2B.2 后端按方案 A 三档收口并清空 Pending 白名单**：
+  - 一档（BOLA 预览）：[`storageManageApi.js`](../src/api/routes/media/manage/storageManageApi.js) 的 `/getInfo`、`/multiStatus` 设为 `authOptional({ clients: [NEED_AUTH_CLIENT.MANAGE] })` + 入口调用 `ensureVideoAccess(req, videoId, [NEED_AUTH_CLIENT.MANAGE])`（已补充单元测试覆盖普通/私密/跨端/无权/管理员 5 场景）；
+  - 二档（内网只读概览）：`/summary/storage/getLatestDimensions` 显式声明 `authPublic()`；
+  - 三档（强管控）：`/common/getSupportedSshExecutors` 挂 `OPS_SYSTEM_READ`，`rssApi/get*Matchers`、`rssSubtitleApi/getSubtitleMatchers`、`rssFontsApi/getAll` 全部归入各自模块 `defaults` 的 `authManage(PERMISSION.ANIME_MANAGE)`，`policyManageApi/*`、`optionsManageApi/getAllOptions`、`mediaBiliveApi` 剩余 6 个接口全部收紧为 `authManage(PERMISSION.MEDIA_MANAGE)` 并收拢至模块 `defaults`；
+  - 移除 [`test/routeAuthAudit.test.js`](../test/routeAuthAudit.test.js) 中的 `PHASE_2B_PENDING_ROUTES` 白名单，全站 230 条路由通过 `strict` 模式审计；将默认 `api.authAuditMode` 升级为 `'strict'`（[`authEngine.js`](../src/api/core/authEngine.js)、[`apiSchema.js`](../src/common/config/schemas/apiSchema.js)、[`docs/CONFIG_REFERENCE.md`](../docs/CONFIG_REFERENCE.md)），全套 38/38 单测通过。
 
 ### Phase 4：前端权限态体验优化（后续可选）
 
@@ -489,7 +486,7 @@ export default defineRoutes({
 2. **系统运维权限词表（方案 A）**：已在 `permissionConst.js` 新增 `OPS_SYSTEM_READ` / `OPS_SYSTEM_WRITE`（均 `patIssuable: false`），`/arp/reloadServers` 已挂 `OPS_SYSTEM_WRITE`，`/common/getSupportedSshExecutors` 待 Phase 2B 挂 `OPS_SYSTEM_READ`。
 3. **`/anime/rss/task/addTask` 权限定位**：保持现有 `authAuthenticated([NEED_AUTH_CLIENT.ANIME])`。
 4. **实施顺序**：已完成 **Phase 1 + Phase 2A + Phase 3**（后端完整闭环并自动化验证通过），后续统一跨仓联调 Phase 2B。
-5. **Phase 2B 方案 A 分档与前端收敛（2026-12-10 确认）**：保留 `node-manage` 内网未登录预览普通内容体验，18 条剩留接口按一档（`storage/getInfo|multiStatus`：`authOptional([MANAGE]) + ensureVideoAccess`）、二档（5 条非敏感概览：`authPublic()`）、三档（`SSH` / `policy` / `options` / `biliveRecord` 6 接口：`authManage(...)`）分档收口；`node-manage` 同步在未登录态隐藏 `AuthorManager` 的 `clean` 按钮以及 `mediaManage/options`、`biliveManage/streamRecord` 页面路由。
+5. **Phase 2B 方案 A 分档与前端收敛（2026-12-10 ~ 2026-12-11 确认并实施）**：保留 `node-manage` 内网未登录预览普通内容体验，18 条剩留接口按一档（`storage/getInfo|multiStatus`：`authOptional({ clients: [MANAGE] }) + ensureVideoAccess`）、二档（`/summary/storage/getLatestDimensions`：`authPublic()`）、三档（`SSH` / `anime rss` 4 接口 / `policy` / `options` / `biliveRecord` 6 接口：`authManage(...)`）分档收口；`node-manage` 同步在未登录态隐藏 `AuthorManager` 的 `Clean` / `Add Author` 按钮以及 `media/options`、`media/policy`、`bilive/*`（含 `LiveRoomCard`）与 `sshExecutor` 路由/菜单。
 
 ---
 

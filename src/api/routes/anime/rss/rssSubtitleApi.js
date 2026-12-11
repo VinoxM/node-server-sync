@@ -20,7 +20,8 @@ export default defineRoutes({
     basePath: '/anime/rss/subtitle',
     defaults: {
         allowCIDR,
-        needSecret
+        needSecret,
+        needAuth
     },
 
     /**
@@ -29,7 +30,6 @@ export default defineRoutes({
      */
     '/updateSubtitle': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['id']) && checkBodyKeysExists(req, ['episode', 'title', 'fonts', 'rootPath', 'fileName', 'minioLink']),
         callback: req => updateEpisodeSubtitle(req.body)
     },
@@ -40,7 +40,6 @@ export default defineRoutes({
      */
     '/retryUploadEpisodeSubtitle': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['id']),
         callback: req => retryUploadEpisodeSubtitle(req.body.id)
     },
@@ -51,7 +50,6 @@ export default defineRoutes({
      */
     '/recalculateAssSubtitleFonts': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['id']),
         callback: req => recalculateEpisodeSubtitleFonts(req.body.id)
     },
@@ -62,7 +60,6 @@ export default defineRoutes({
      */
     '/deleteSubtitle': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['id']),
         callback: req => deleteEpisodeSubtitle(req.body.id)
     },
@@ -73,7 +70,6 @@ export default defineRoutes({
      */
     '/deleteSubtitleBatch': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeyNotEmptyArray(req, 'ids'),
         callback: req => deleteEpisodeSubtitleBatch(req.body.ids)
     },
@@ -84,14 +80,12 @@ export default defineRoutes({
      */
     '/deleteSubtitleFile': {
         method: POST,
-        needAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['id']),
         callback: req => deleteEpisodeSubtitleFile(req.body.id)
     },
 
     /**
      * 获取配置的字幕标题/语言提取正则匹配规则列表
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.ANIME_MANAGE)
      */
     '/getSubtitleMatchers': {
         method: POST,

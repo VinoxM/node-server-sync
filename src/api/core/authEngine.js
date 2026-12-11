@@ -303,7 +303,7 @@ export class AuthEngine {
     compileRouteAuth(routeKey, routeConfig, options = {}) {
         const rawPolicy = routeConfig?.needAuth;
         const auditMode = options.auditMode
-            ?? (typeof globalThis.__env?.get === 'function' ? globalThis.__env.get('api.authAuditMode', 'warn') : 'warn');
+            ?? (typeof globalThis.__env?.get === 'function' ? globalThis.__env.get('api.authAuditMode', 'strict') : 'strict');
 
         if (rawPolicy === undefined || rawPolicy === null) {
             if (auditMode === 'strict') {

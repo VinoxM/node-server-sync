@@ -4,7 +4,8 @@ import apiMethodConst from '#constants/apiMethodConst.js';
 import { getRequestRealIp } from '#utils/requestUtil.js';
 import { ipBlocker } from '#core/instance/ipBlocker.js';
 import { tokenBucket } from '#core/instance/tokenBucket.js';
-import { authService } from '#modules/account/utils/authPolicyUtil.js';
+import { PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { authManage, authService } from '#modules/account/utils/authPolicyUtil.js';
 import { reloadApplicationContext } from '../../support.js';
 
 const { POST, GET } = apiMethodConst;
@@ -75,10 +76,10 @@ export default defineRoutes({
 
     /**
      * 获取当前系统已配置并支持的 SSH 执行器节点标签列表
-     * TODO(Phase 2B): 待 node-manage 补齐 generateAuthOptions 后收口为 authManage(PERMISSION.OPS_SYSTEM_READ)
      */
     '/getSupportedSshExecutors': {
         method: GET,
+        needAuth: authManage(PERMISSION.OPS_SYSTEM_READ),
         callback: () => {
             const opts = __env.get('ssh', {});
             return Array.from(Object.keys(opts));
