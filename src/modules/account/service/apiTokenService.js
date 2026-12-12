@@ -268,7 +268,7 @@ export async function revokeApiToken(uid, id) {
  * 校验 PAT 原始令牌并解析绑定用户、角色与实时有效权限范围 (`token.scopes ∩ user.effectivePermissions`)
  * @param {string} rawToken
  * @param {string} [clientIp='']
- * @returns {Promise<{ id: string, uid: number, name: string, tokenPrefix: string, roles: string[], scopes: string[] } | null>}
+ * @returns {Promise<{ id: string, uid: number, uname: string, name: string, tokenPrefix: string, roles: string[], scopes: string[] } | null>}
  */
 export async function verifyApiToken(rawToken, clientIp = '') {
     if (typeof rawToken !== 'string' || !rawToken.startsWith(API_TOKEN_PREFIX) || rawToken.length < 24) {
@@ -328,6 +328,7 @@ export async function verifyApiToken(rawToken, clientIp = '') {
     return {
         id: record.id,
         uid: record.uid,
+        uname: access.uname || '',
         name: record.name,
         tokenPrefix: record.tokenPrefix,
         roles: access.roles,

@@ -1,5 +1,5 @@
 import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
-import { ALL_PERMISSION_CODES, PERMISSION } from '../constants/permissionConst.js';
+import { ALL_PERMISSION_CODES, PERMISSION, PERMISSION_MAP } from '../constants/permissionConst.js';
 import { normalizePermissionRequirement } from './rbacUtil.js';
 
 const REGISTERED_PERMISSION_SET = new Set(ALL_PERMISSION_CODES);
@@ -21,6 +21,37 @@ export function assertValidPermissions(permissions, callerName = 'authPolicy') {
         }
     }
     return Object.freeze(normalized);
+}
+
+/**
+ * 校验并归一化允许通过 PAT 委派的细粒度权限点（强制要求 patIssuable === true，加载期 fail-fast）
+ * @param {string | ReadonlyArray<string>} permissions
+ * @param {string} [callerName='authPat']
+ * @returns {ReadonlyArray<string>}
+ */
+export function assertValidPatPermissions(permissions, callerName = 'authPat') {
+    const normalized = assertValidPermissions(permissions, callerName);
+    for (const code of normalized) {
+        if (PERMISSION_MAP[code]?.patIssuable !== true) {
+            throw new Error(`[${callerName}] permission "${code}" is not patIssuable and cannot be delegated via PAT.`);
+        }
+    }
+    return normalized;
+}
+
+/**
+ * 递归判断路由鉴权配置是否显式包含 `mode: 'pat'` 分支（供 needSecretGuard 编译期预判）
+ * @param {boolean | import('#types/routeTypes.d.ts').ApiNeedAuthConfig | null | undefined} rawPolicy
+ * @returns {boolean}
+ */
+export function policyAllowsPat(rawPolicy) {
+    if (!rawPolicy || typeof rawPolicy !== 'object') {
+        return false;
+    }
+    if (Array.isArray(rawPolicy.anyOf)) {
+        return rawPolicy.anyOf.some((branch) => policyAllowsPat(branch));
+    }
+    return rawPolicy.mode === 'pat';
 }
 
 /**
@@ -181,7 +212,42 @@ export function authManage(permissions, extra = undefined) {
 }
 
 /**
- * 声明正交 OR 组合策略（任一分支通过即放行，例如：后台管理员 OR 内网入库脚本）
+ * 显式声明允许个人访问令牌（PAT，Authorization: Bearer mbt_...）调用的受控策略
+ * - 强制要求非空具体权限码，且全部权限码必须具备 `patIssuable: true`；
+ * - 支持独立用于纯脚本/公网 API，也可与 `authManage` 通过 `authAnyOf` 组合为人机双通道。
+ * @param {string | ReadonlyArray<string>} permissions
+ * @param {Partial<import('#types/routeTypes.d.ts').ApiNeedAuthConfig>} [extra]
+ * @returns {Readonly<import('#types/routeTypes.d.ts').ApiNeedAuthConfig>}
+ */
+export function authPat(permissions, extra = undefined) {
+    const normalizedPerms = assertValidPatPermissions(permissions, 'authPat');
+    if (Array.isArray(extra?.roles) && extra.roles.length > 0) {
+        throw new Error('[authPat] roles constraint is not supported for PAT policies; declare patIssuable permissions instead.');
+    }
+    const config = {
+        ...(extra || {}),
+        mode: 'pat',
+        permissions: normalizedPerms
+    };
+    if (extra?.conditionalPermissions) {
+        if (!Array.isArray(extra.conditionalPermissions) || extra.conditionalPermissions.length === 0) {
+            throw new Error('[authPat] conditionalPermissions must be a non-empty array when provided.');
+        }
+        config.conditionalPermissions = Object.freeze(extra.conditionalPermissions.map((rule, idx) => {
+            if (!rule || typeof rule.when !== 'function') {
+                throw new Error(`[authPat] conditionalPermissions[${idx}].when must be a function.`);
+            }
+            return Object.freeze({
+                when: rule.when,
+                permissions: assertValidPatPermissions(rule.permissions, `authPat.conditionalPermissions[${idx}]`)
+            });
+        }));
+    }
+    return Object.freeze(config);
+}
+
+/**
+ * 声明正交 OR 组合策略（任一分支通过即放行，例如：后台管理员 OR PAT 自动化脚本）
  * @param {...import('#types/routeTypes.d.ts').ApiNeedAuthConfig} branches
  * @returns {Readonly<import('#types/routeTypes.d.ts').ApiNeedAuthConfig>}
  */

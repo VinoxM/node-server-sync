@@ -26,7 +26,7 @@ import {
 } from '#modules/media/service/mediaProgressService.js';
 import { NEED_AUTH_CLIENT } from '#constants/authorizationConst.js';
 import { PERMISSION } from '#modules/account/constants/permissionConst.js';
-import { authAnyOf, authAuthenticated, authManage, authOptional, authPublic, authService } from '#modules/account/utils/authPolicyUtil.js';
+import { authAnyOf, authAuthenticated, authManage, authOptional, authPat, authPublic } from '#modules/account/utils/authPolicyUtil.js';
 import {
     displaySupporter,
     ensureVideoAccess,
@@ -44,7 +44,7 @@ const needMediaInsideAwareAuth = authAuthenticated([NEED_AUTH_CLIENT.MEDIA], {
 const needInsideAuth = needAuthWhenInside([NEED_AUTH_CLIENT.MEDIA, NEED_AUTH_CLIENT.MANAGE]);
 const needCheckPolicyAuth = authAnyOf(
     authManage(PERMISSION.MEDIA_MANAGE),
-    authService('media-ingest')
+    authPat(PERMISSION.MEDIA_INGEST)
 );
 const { needSecret, checkInsideSecret } = displaySupporter;
 
@@ -175,7 +175,7 @@ export default defineRoutes({
     },
 
     /**
-     * 批量校验视频是否符合黑白名单规则与入库可行性（人机双通道：后台管理员 OR 内网入库脚本）
+     * 批量校验视频是否符合黑白名单规则与入库可行性（人机双通道：后台管理员 OR 持 media:ingest 权限的 PAT 自动化脚本）
      * 请求体参数：{ category: string, rules: MediaFilterCheckRule[] }
      */
     '/videos/checkPolicy': {

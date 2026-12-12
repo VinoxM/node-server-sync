@@ -1,8 +1,8 @@
 import type { Request, Response } from "express";
 import type { UserInfo } from './authorizationTypes';
 
-/** 请求主体类型（匿名 / 已认证用户 / 内部服务） */
-export type ApiActorType = 'anonymous' | 'user' | 'service';
+/** 请求主体类型（匿名 / 已认证交互用户 / 个人访问令牌 PAT / 内部服务） */
+export type ApiActorType = 'anonymous' | 'user' | 'pat' | 'service';
 
 /**
  * 统一不可变请求主体（由 ApiServer 内建 AuthEngine 注入至 req.actor）
@@ -12,25 +12,29 @@ export interface ApiActor {
   readonly type: ApiActorType;
   readonly isAuthenticated: boolean;
   readonly isUser: boolean;
+  readonly isPat: boolean;
   readonly isService: boolean;
   readonly uid: number | null;
   readonly uname: string | null;
   readonly clientId: string | null;
   readonly deviceId: string | null;
+  readonly tokenId: string | null;
+  readonly tokenName: string | null;
+  readonly tokenPrefix: string | null;
   readonly serviceName: string | null;
   readonly roles: ReadonlyArray<string>;
   readonly permissions: ReadonlyArray<string>;
   /** 原始兼容用户载荷（仅 user 态非空） */
   readonly userInfo: Readonly<UserInfo> | null;
-  /** 是否具备全部指定权限点 */
+  /** 是否具备全部指定权限点（user 与 pat 均支持） */
   can: (permissions: string | ReadonlyArray<string>) => boolean;
-  /** 是否具备任一指定角色 */
+  /** 是否具备任一指定角色（仅交互式 user 生效，pat 恒返回 false） */
   hasRole: (roles: string | ReadonlyArray<string>) => boolean;
-  /** 断言为已认证用户，否则抛出 401 */
+  /** 断言为已认证用户或有效 PAT 主体，否则抛出 401 */
   assertAuthenticated: (msg?: string) => void;
-  /** 断言客户端在白名单内，否则抛出 401 */
+  /** 断言交互式客户端在白名单内，否则抛出 401（pat 恒拒绝） */
   assertClient: (clients: ReadonlyArray<string>, msg?: string) => void;
-  /** 断言具备全部指定权限点：未登录抛 401，权限不足抛 403 */
+  /** 断言具备全部指定权限点：未认证抛 401，权限/Scope 不足抛 403 */
   assertCan: (permissions: string | ReadonlyArray<string>, msg?: string) => void;
 }
 
@@ -85,7 +89,7 @@ export interface ApiConditionalPermission {
   permissions: string | ReadonlyArray<string>;
 }
 
-export type ApiAuthMode = 'public' | 'optional' | 'service' | 'required';
+export type ApiAuthMode = 'public' | 'optional' | 'service' | 'pat' | 'required';
 
 export interface ApiNeedAuthConfig {
   /**
@@ -93,6 +97,7 @@ export interface ApiNeedAuthConfig {
    * - 'public': 显式声明游客可访问（注入 anonymous actor）
    * - 'optional': 尝试解析已登录用户并注入 actor，无凭据不拦截（适合登录增强或 BOLA 资源级鉴权接口）
    * - 'service': 机器 / 内网脚本 / Webhook 通道（需配合 allowCIDR / needSecret / serviceCheck）
+   * - 'pat': 个人访问令牌通道（Authorization: Bearer mbt_...，必须声明非空 patIssuable 权限点）
    * - 'required': 强制用户认证与 RBAC 鉴权
    */
   mode?: ApiAuthMode;

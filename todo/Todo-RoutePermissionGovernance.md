@@ -493,7 +493,9 @@ export default defineRoutes({
 
 ## 十、待演进项（Future Evolution）
 
-### 10.1 `AuthEngine` 原生接入 PAT（Personal Access Token）认证，收拢人机双通道与脚本调用
+### 10.1 `AuthEngine` 原生接入 PAT（Personal Access Token）认证，收拢人机双通道与脚本调用（已实施）
+
+> 详细专项设计与验证记录见 [`Todo-HttpPatAuth.md`](./Todo-HttpPatAuth.md)（已完成实现与 41 / 41 全量自动化测试，`preCheck / create / checkPolicy / addRule / removeRule` 已统一切换为 `authAnyOf(authManage(MEDIA_MANAGE), authPat(MEDIA_INGEST))` 并下线旧 `authService('media-ingest')`）。
 
 - **当前现状**：
   - 项目已具备完善的 PAT 体系（[`apiTokenService.js`](../src/modules/account/service/apiTokenService.js) 的 `mb_pat_*` 令牌签发/吊销/Scope 校验/`last_used_time` 与 `last_used_ip` 审计，以及权限词表的 `patIssuable` 标记），当前主要服务于 MCP 通道；

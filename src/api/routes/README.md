@@ -25,10 +25,11 @@
 | 纯游客公开接口（登录、头像、公开列表） | `authPublic()` | `'anonymous'`（零开销快路径） | `needSecret` 或 `ignoreSecret: true` |
 | 游客可访，但已登录时增强返回 / 业务层做对象级鉴权（BOLA） | `authOptional(extra?)` | `'user'` 或 `'anonymous'` | 业务层配合 `req.actor.assertCan(...)` |
 | 内网脚本、下载器回调、第三方 Webhook | `authService(name?, extra?)` | `'service'` | **必须**搭配 `allowCIDR` / `needSecret` / `serviceCheck` 之一 |
+| 个人访问令牌（PAT，`Bearer mbt_...`）脚本 / 开放 API | `authPat(permissions, extra?)` | `'pat'` | 必填非空且 `patIssuable: true` 权限点；携带 `Bearer mbt_` 自动豁免静态 `secret` |
 | 已登录个人接口（按 `uid` 隔离本人数据） | `authAuthenticated(clients?, extra?)` | `'user'` | 限定客户端白名单（如 `[NEED_AUTH_CLIENT.MEDIA]`） |
 | `node-manage` 管理后台接口 | `authManage(permissions, extra?)` | `'user'` | 强制 `client-manage` + 必填细粒度权限点 |
 | 非后台客户端 / 多端共享且需细粒度权限的接口 | `authPermission(clients, permissions, extra?)` | `'user'` | 如 Magic Book Todo 读写接口 |
-| 同一接口同时服务多种主体（如「后台管理员 OR 内网脚本」） | `authAnyOf(...branches)` | 命中分支对应类型 | 用户分支放前，`authService` 放后 |
+| 同一接口同时服务多种主体（如「后台管理员 OR PAT 脚本」） | `authAnyOf(...branches)` | 命中分支对应类型 | 用户/PAT 分支放前，`authService` 放后 |
 
 ---
 
@@ -195,24 +196,28 @@ needAuth: authAnyOf(
 
 ```js
 // 常用只读属性
-req.actor.type            // 'anonymous' | 'user' | 'service'
-req.actor.isAuthenticated // boolean (user 或 service 为 true)
+req.actor.type            // 'anonymous' | 'user' | 'pat' | 'service'
+req.actor.isAuthenticated // boolean (user / pat / service 为 true)
 req.actor.isUser          // boolean
+req.actor.isPat           // boolean
 req.actor.isService       // boolean
-req.actor.uid             // number | null
-req.actor.uname           // string | null
-req.actor.clientId        // string | null
-req.actor.deviceId        // string | null
-req.actor.serviceName     // string | null
-req.actor.roles           // ReadonlyArray<string>
-req.actor.permissions     // ReadonlyArray<string>（已展开 implies 蕴含链）
+req.actor.uid             // number | null (user 与 pat 均填充)
+req.actor.uname           // string | null (user 与 pat 均填充)
+req.actor.clientId        // string | null (仅 user 非空)
+req.actor.deviceId        // string | null (仅 user 非空)
+req.actor.tokenId         // string | null (仅 pat 非空)
+req.actor.tokenName       // string | null (仅 pat 非空)
+req.actor.tokenPrefix     // string | null (仅 pat 非空)
+req.actor.serviceName     // string | null (仅 service 非空)
+req.actor.roles           // ReadonlyArray<string> (pat 恒为空数组)
+req.actor.permissions     // ReadonlyArray<string>（user 为展开权限，pat 为 scopes ∩ user.permissions 实时交集）
 
 // 常用判断与断言方法（业务层 BOLA 推荐直接调用 assert*）
-req.actor.can(PERMISSION.MEDIA_INSIDE)              // boolean
-req.actor.hasRole(USER_ROLE.ADMIN)                  // boolean
-req.actor.assertAuthenticated()                     // 未登录抛 401
-req.actor.assertClient([NEED_AUTH_CLIENT.MEDIA])    // 客户端不符抛 401
-req.actor.assertCan(PERMISSION.MEDIA_INSIDE)        // 未登录抛 401，无权限抛 403
+req.actor.can(PERMISSION.MEDIA_INSIDE)              // boolean (user / pat)
+req.actor.hasRole(USER_ROLE.ADMIN)                  // boolean (仅 user，pat 恒 false)
+req.actor.assertAuthenticated()                     // 非 user/pat 抛 401
+req.actor.assertClient([NEED_AUTH_CLIENT.MEDIA])    // 客户端不符或 pat 抛 401
+req.actor.assertCan(PERMISSION.MEDIA_INSIDE)        // 未认证抛 401，权限/Scope 不足抛 403
 ```
 
 **典型 BOLA 写法**（先 `authOptional()` 放行，查出资源归属后再按对象属性断言）：
@@ -289,7 +294,8 @@ req.actor.assertCan(PERMISSION.MEDIA_INSIDE)        // 未登录抛 401，无权
 | 运维监控 | `OPS_SYSTEM_READ` / `OPS_SYSTEM_WRITE` | `ops:system:read` / `write` | `WRITE → READ → MANAGE_ACCESS` | 否 |
 | 局域网设备 | `ARP_READ` / `ARP_WAKE` / `ARP_SHUTDOWN` | `arp:read` / `wake` / `shutdown` | `WAKE/SHUTDOWN → READ` | `READ`/`WAKE` 是，`SHUTDOWN` 否 |
 | 内容管理 | `ANIME_MANAGE` | `anime:manage` | `MANAGE_ACCESS`, `OPS_NOTIFICATION_ANIME` | 否 |
-| 内容管理 | `MEDIA_MANAGE` | `media:manage` | `MANAGE_ACCESS`, `OPS_NOTIFICATION_MEDIA` | 否 |
+| 内容管理 | `MEDIA_INGEST` | `media:ingest` | - | 是 |
+| 内容管理 | `MEDIA_MANAGE` | `media:manage` | `MANAGE_ACCESS`, `OPS_NOTIFICATION_MEDIA`, `MEDIA_INGEST` | 否 |
 | 内容管理 | `MEDIA_INSIDE` | `media:inside` | - | 否 |
 
 > 新增权限点时，需在 [`permissionConst.js`](../../modules/account/constants/permissionConst.js) 同步补充 `PERMISSION` 枚举与 `PERMISSION_DEFINITIONS` 元数据。
@@ -321,4 +327,5 @@ node --test test/routeAuthAudit.test.js
 2. 凡包含 `MANAGE` 客户端的分支，必须声明非空细粒度 `permissions` 或 `conditionalPermissions`；
 3. 所有权限码必须在 `ALL_PERMISSION_CODES` 中注册且禁止通配符 `'*'`；
 4. 所有 `service` 分支必须具备 `allowCIDR`、`needSecret`（非 `ignoreSecret: true`）、`serviceCheck` 或 `preCheck` 之一；
-5. 核心边缘守卫与 `#http` 转换器就绪。
+5. 所有 `pat` 分支必须声明非空且 `patIssuable === true` 的权限点，禁止 `roles`；
+6. 核心边缘守卫与 `#http` 转换器就绪。

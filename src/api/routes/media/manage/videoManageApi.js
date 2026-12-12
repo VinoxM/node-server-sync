@@ -12,14 +12,14 @@ import {
 } from '#modules/media/service/mediaVideoService.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
 import { PERMISSION } from '#modules/account/constants/permissionConst.js';
-import { authAnyOf, authManage, authService } from '#modules/account/utils/authPolicyUtil.js';
+import { authAnyOf, authManage, authPat } from '#modules/account/utils/authPolicyUtil.js';
 import { managementSupporter } from '#modules/media/supporter/mediaCheckSupporter.js';
 
 const { POST } = apiMethodConst;
 const { needSecret } = managementSupporter;
 const needIngestDualAuth = authAnyOf(
     authManage(PERMISSION.MEDIA_MANAGE),
-    authService('media-ingest')
+    authPat(PERMISSION.MEDIA_INGEST)
 );
 
 /**
@@ -34,7 +34,7 @@ export default defineRoutes({
     },
 
     /**
-     * 前置检查视频是否可入库添加（人机双通道：后台管理员 OR 内网入库脚本）
+     * 前置检查视频是否可入库添加（人机双通道：后台管理员 OR 持 media:ingest 权限的 PAT 自动化脚本）
      * 请求体参数：{ category: string, author: string, uniqueId?: string }
      */
     '/preCheck': {
@@ -45,7 +45,7 @@ export default defineRoutes({
     },
 
     /**
-     * 创建视频并触发封面/视频源/弹幕解析（人机双通道：后台管理员 OR 内网入库脚本）
+     * 创建视频并触发封面/视频源/弹幕解析（人机双通道：后台管理员 OR 持 media:ingest 权限的 PAT 自动化脚本）
      * 请求体参数：MediaCreateOptions
      */
     '/create': {

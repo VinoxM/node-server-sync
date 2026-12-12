@@ -38,6 +38,7 @@ export const PERMISSION = Object.freeze({
     // 内容域管理（按需逐步细化接入）
     ANIME_MANAGE: 'anime:manage',
     MEDIA_INSIDE: 'media:inside',
+    MEDIA_INGEST: 'media:ingest',
     MEDIA_MANAGE: 'media:manage'
 });
 
@@ -221,11 +222,19 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         patIssuable: false
     }),
     Object.freeze({
+        code: PERMISSION.MEDIA_INGEST,
+        group: 'media',
+        label: '媒体入库与过滤规则',
+        description: '允许自动化脚本校验并创建视频入库任务，以及维护黑白名单过滤规则（不含删除与高危配置）',
+        implies: Object.freeze([]),
+        patIssuable: true
+    }),
+    Object.freeze({
         code: PERMISSION.MEDIA_MANAGE,
         group: 'media',
         label: '媒体库后台管理',
         description: '管理视频、分类、标签、播单、存储与下载任务，并自动接收媒体与录播领域告警通知',
-        implies: Object.freeze([PERMISSION.MANAGE_ACCESS, PERMISSION.OPS_NOTIFICATION_MEDIA]),
+        implies: Object.freeze([PERMISSION.MANAGE_ACCESS, PERMISSION.OPS_NOTIFICATION_MEDIA, PERMISSION.MEDIA_INGEST]),
         patIssuable: false
     })
 ]);

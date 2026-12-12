@@ -1,6 +1,8 @@
-import { ALL_PERMISSION_CODES, CLIENT_REQUIRED_PERMISSIONS, PERMISSION } from '#modules/account/constants/permissionConst.js';
+import { ALL_PERMISSION_CODES, CLIENT_REQUIRED_PERMISSIONS, PERMISSION, PERMISSION_MAP } from '#modules/account/constants/permissionConst.js';
+import { API_TOKEN_PREFIX } from '#modules/account/constants/apiTokenConst.js';
 import { hasAllPermissions, hasAnyRole, normalizePermissionRequirement } from '#modules/account/utils/rbacUtil.js';
 import { resolveUserAccess } from '#modules/account/service/rbacService.js';
+import { verifyApiToken } from '#modules/account/service/apiTokenService.js';
 import { touchDeviceActiveTime } from '#modules/account/service/userDeviceService.js';
 import { decodeAuthorization } from '#modules/authorization/authorizationService.js';
 import { AUTH_TICKET_PURPOSE, consumeAuthTicket } from '#modules/authorization/authTicketService.js';
@@ -28,18 +30,22 @@ function throwAuthError(msg, code, status) {
 /**
  * 构造不可变请求主体 ApiActor
  * @param {{
- *   type: 'anonymous' | 'user' | 'service',
+ *   type: 'anonymous' | 'user' | 'pat' | 'service',
  *   userInfo?: any,
+ *   patInfo?: { id: string, uid: number, uname?: string, name?: string, tokenPrefix?: string, scopes?: string[] } | null,
  *   serviceName?: string | null
  * }} options
  * @returns {import('#types/routeTypes.d.ts').ApiActor}
  */
-export function createActor({ type, userInfo = null, serviceName = null }) {
+export function createActor({ type, userInfo = null, patInfo = null, serviceName = null }) {
     const isUser = type === 'user' && !!userInfo;
+    const isPat = type === 'pat' && !!patInfo;
     const isService = type === 'service';
-    const isAuthenticated = isUser || isService;
+    const isAuthenticated = isUser || isPat || isService;
     const roles = isUser && Array.isArray(userInfo.roles) ? Object.freeze([...userInfo.roles]) : Object.freeze([]);
-    const permissions = isUser && Array.isArray(userInfo.permissions) ? Object.freeze([...userInfo.permissions]) : Object.freeze([]);
+    const permissions = isUser && Array.isArray(userInfo.permissions)
+        ? Object.freeze([...userInfo.permissions])
+        : (isPat && Array.isArray(patInfo.scopes) ? Object.freeze([...patInfo.scopes]) : Object.freeze([]));
     const frozenUserInfo = isUser
         ? Object.freeze({
             ...userInfo,
@@ -49,21 +55,25 @@ export function createActor({ type, userInfo = null, serviceName = null }) {
         : null;
 
     const actor = {
-        type: isUser ? 'user' : (isService ? 'service' : 'anonymous'),
+        type: isUser ? 'user' : (isPat ? 'pat' : (isService ? 'service' : 'anonymous')),
         isAuthenticated,
         isUser,
+        isPat,
         isService,
-        uid: isUser ? (userInfo.id ?? null) : null,
-        uname: isUser ? (userInfo.uname ?? null) : null,
+        uid: isUser ? (userInfo.id ?? null) : (isPat ? (patInfo.uid ?? null) : null),
+        uname: isUser ? (userInfo.uname ?? null) : (isPat ? (patInfo.uname ?? null) : null),
         clientId: isUser ? (userInfo.clientId ?? null) : null,
         deviceId: isUser ? (userInfo.deviceId ?? null) : null,
+        tokenId: isPat ? (patInfo.id ?? null) : null,
+        tokenName: isPat ? (patInfo.name ?? null) : null,
+        tokenPrefix: isPat ? (patInfo.tokenPrefix ?? null) : null,
         serviceName: isService ? (serviceName || 'internal-service') : null,
         roles,
         permissions,
         userInfo: frozenUserInfo,
 
         can(requiredPermissions) {
-            if (!isUser) return false;
+            if (!isUser && !isPat) return false;
             return hasAllPermissions(permissions, requiredPermissions);
         },
 
@@ -73,7 +83,7 @@ export function createActor({ type, userInfo = null, serviceName = null }) {
         },
 
         assertAuthenticated(msg = 'Permission denied.') {
-            if (!isUser) {
+            if (!isUser && !isPat) {
                 throwAuthError(msg, -401, 401);
             }
         },
@@ -88,7 +98,7 @@ export function createActor({ type, userInfo = null, serviceName = null }) {
         },
 
         assertCan(requiredPermissions, msg = 'Forbidden: insufficient permissions.') {
-            if (!isUser) {
+            if (!isUser && !isPat) {
                 throwAuthError('Permission denied.', -401, 401);
             }
             if (!hasAllPermissions(permissions, requiredPermissions)) {
@@ -132,6 +142,57 @@ function validateCompiledPermissions(rawPermissions, contextLabel) {
         }
     }
     return Object.freeze(normalized);
+}
+
+/**
+ * 从 Authorization 请求头中提取带有 `API_TOKEN_PREFIX`（`mbt_`）前缀的 PAT 原始令牌
+ * @param {import('#types/routeTypes.d.ts').ApiRequest} req
+ * @returns {string | null}
+ */
+export function extractPatBearerToken(req) {
+    const rawHeader = req?.headers?.authorization;
+    if (typeof rawHeader !== 'string') return null;
+    const match = rawHeader.match(/^\s*Bearer\s+(\S+)\s*$/i);
+    if (!match) return null;
+    const token = match[1];
+    return token.startsWith(API_TOKEN_PREFIX) ? token : null;
+}
+
+/**
+ * 解析并校验 HTTP 请求头中的 PAT 令牌，返回实时交集生效的 `'pat'` 主体
+ * @param {import('#types/routeTypes.d.ts').ApiRequest} req
+ * @param {{ realIp?: string, patCache?: { resolved?: boolean, actor?: any, error?: any } | null }} [options={}]
+ * @returns {Promise<import('#types/routeTypes.d.ts').ApiActor>}
+ */
+export async function resolvePatActor(req, { realIp = '', patCache = null } = {}) {
+    if (patCache?.resolved) {
+        if (patCache.error) throw patCache.error;
+        return patCache.actor;
+    }
+
+    const rawToken = extractPatBearerToken(req);
+    if (!rawToken) {
+        throwAuthError('Permission denied.', -401, 401);
+    }
+
+    try {
+        const verified = await verifyApiToken(rawToken, realIp || getRequestRealIp(req));
+        if (!verified) {
+            throwAuthError('Invalid or expired API token.', -401, 401);
+        }
+        const actor = createActor({ type: 'pat', patInfo: verified });
+        if (patCache) {
+            patCache.resolved = true;
+            patCache.actor = actor;
+        }
+        return actor;
+    } catch (err) {
+        if (patCache && !patCache.resolved) {
+            patCache.resolved = true;
+            patCache.error = err;
+        }
+        throw err;
+    }
 }
 
 /**
@@ -338,8 +399,29 @@ function compileSinglePolicy(rawPolicy, routeLabel) {
     if (!mode) {
         mode = hasLegacyRequiredSignal ? 'required' : 'public';
     }
-    if (!['public', 'optional', 'service', 'required'].includes(mode)) {
+    if (!['public', 'optional', 'service', 'pat', 'required'].includes(mode)) {
         throw new Error(`[AuthEngine] Unsupported needAuth.mode "${mode}" on ${routeLabel}.`);
+    }
+
+    if (mode === 'pat') {
+        if (roles.length > 0) {
+            throw new Error(`[AuthEngine] PAT policy on ${routeLabel} must not declare roles; declare patIssuable permissions instead.`);
+        }
+        if (permissions.length === 0 && conditionalPermissions.length === 0) {
+            throw new Error(`[AuthEngine] PAT policy on ${routeLabel} must declare at least one patIssuable permission.`);
+        }
+        for (const code of permissions) {
+            if (PERMISSION_MAP[code]?.patIssuable !== true) {
+                throw new Error(`[AuthEngine] PAT policy on ${routeLabel} references non-patIssuable permission "${code}".`);
+            }
+        }
+        for (const rule of conditionalPermissions) {
+            for (const code of rule.permissions) {
+                if (PERMISSION_MAP[code]?.patIssuable !== true) {
+                    throw new Error(`[AuthEngine] PAT policy on ${routeLabel} references non-patIssuable conditional permission "${code}".`);
+                }
+            }
+        }
     }
 
     return Object.freeze({
@@ -522,12 +604,13 @@ export class AuthEngine {
      * @param {import('#types/routeTypes.d.ts').ApiAuthRequestContext} authReqCtx
      * @param {import('#types/routeTypes.d.ts').ApiRouteConfig} routeConfig
      * @param {{ touchDevice?: boolean }} [options={}]
-     * @param {{ userIdentified?: boolean } | null} [evalState=null]
+     * @param {{ userIdentified?: boolean, patAttempted?: boolean } | null} [evalState=null]
      * @param {Record<string, any>} [authContext={}]
      * @param {Record<string, any>} [ticketCache={}]
+     * @param {Record<string, any>} [patCache={}]
      * @returns {Promise<import('#types/routeTypes.d.ts').ApiActor>}
      */
-    async #evaluateSingle(req, compiled, authReqCtx, routeConfig, options = {}, evalState = null, authContext = {}, ticketCache = {}) {
+    async #evaluateSingle(req, compiled, authReqCtx, routeConfig, options = {}, evalState = null, authContext = {}, ticketCache = {}, patCache = {}) {
         const { mode } = compiled;
 
         if (mode === 'public') {
@@ -555,6 +638,49 @@ export class AuthEngine {
                 type: 'service',
                 serviceName: compiled.serviceName || 'internal-service'
             });
+        }
+
+        if (mode === 'pat') {
+            const rawPat = extractPatBearerToken(req);
+            if (!rawPat) {
+                throwAuthError('Permission denied.', -401, 401);
+            }
+            if (evalState) {
+                evalState.patAttempted = true;
+            }
+            const actor = await resolvePatActor(req, { realIp: authReqCtx.realIp, patCache });
+            if (evalState) {
+                evalState.userIdentified = true;
+            }
+
+            if (compiled.permissions.length > 0 && !hasAllPermissions(actor.permissions, compiled.permissions)) {
+                throwAuthError('Forbidden: insufficient token scopes.', -403, 403);
+            }
+
+            const verifyCtx = (compiled.conditionalPermissions.length > 0 || compiled.verify)
+                ? Object.freeze({
+                    ...authReqCtx,
+                    userInfo: null,
+                    actor
+                })
+                : null;
+
+            if (compiled.conditionalPermissions.length > 0) {
+                for (const rule of compiled.conditionalPermissions) {
+                    if (rule.when(verifyCtx) && !hasAllPermissions(actor.permissions, rule.permissions)) {
+                        throwAuthError('Forbidden: insufficient token scopes.', -403, 403);
+                    }
+                }
+            }
+
+            if (compiled.verify) {
+                const passed = await compiled.verify(verifyCtx);
+                if (!passed) {
+                    throwAuthError('Permission denied.', -401, 401);
+                }
+            }
+
+            return actor;
         }
 
         // mode === 'required'
@@ -647,6 +773,8 @@ export class AuthEngine {
         }
         const authReqCtx = createAuthRequestContext(req);
         const ticketCache = {};
+        const patCache = {};
+        const hasPatHeader = Boolean(extractPatBearerToken(req));
 
         let actor = ANONYMOUS_ACTOR;
         if (policy.kind === 'anyOf') {
@@ -654,18 +782,18 @@ export class AuthEngine {
             let matched = false;
             let hadUserRejection = false;
             for (const branch of policy.branches) {
-                // 前置非 service 分支一旦识别出有效登录用户（或因账号禁用/权限不足抛 403）并拒绝，
-                // 严禁继续回落至后续 service 分支，防止无权用户借双通道接口绕过 RBAC（不影响多用户分支 OR 策略）
-                if (branch.mode === 'service' && hadUserRejection) {
+                // 前置非 service 分支一旦识别出有效登录用户/PAT（或因账号禁用/权限不足抛 403，或携带 mbt_ PAT 令牌），
+                // 严禁继续回落至后续 service 分支，防止无权用户或伪造 PAT 借双通道接口绕过鉴权
+                if (branch.mode === 'service' && (hadUserRejection || hasPatHeader)) {
                     continue;
                 }
-                const evalState = { userIdentified: false };
+                const evalState = { userIdentified: false, patAttempted: false };
                 try {
-                    actor = await this.#evaluateSingle(req, branch, authReqCtx, routeConfig, { touchDevice: true }, evalState, authContext, ticketCache);
+                    actor = await this.#evaluateSingle(req, branch, authReqCtx, routeConfig, { touchDevice: true }, evalState, authContext, ticketCache, patCache);
                     matched = true;
                     break;
                 } catch (err) {
-                    if (branch.mode !== 'service' && (err?.status === 403 || evalState.userIdentified)) {
+                    if (branch.mode !== 'service' && (err?.status === 403 || evalState.userIdentified || evalState.patAttempted)) {
                         hadUserRejection = true;
                     }
                     // 优先保留 403（已识别身份但无权限）优于 401（未认证）
@@ -678,7 +806,7 @@ export class AuthEngine {
                 throw bestError || new Error('Permission denied.');
             }
         } else {
-            actor = await this.#evaluateSingle(req, policy, authReqCtx, routeConfig, { touchDevice: true }, null, authContext, ticketCache);
+            actor = await this.#evaluateSingle(req, policy, authReqCtx, routeConfig, { touchDevice: true }, null, authContext, ticketCache, patCache);
         }
 
         req.actor = actor;

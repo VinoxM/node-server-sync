@@ -1,4 +1,6 @@
 import { defineGuard } from '#http';
+import { policyAllowsPat } from '#modules/account/utils/authPolicyUtil.js';
+import { extractPatBearerToken } from '../authEngine.js';
 import { apiDisabledGuard } from './apiDisabledGuard.js';
 import { allowHostsGuard } from './allowHostsGuard.js';
 import { ipDisabledGuard } from './ipDisabledGuard.js';
@@ -51,6 +53,16 @@ export const NODE_SERVER_EDGE_GUARD_MODULES = Object.freeze([
             // ignoreSecret === true 的路由在启动期直接自裁剪跳过本守卫
             if (config?.ignoreSecret === true) {
                 return null;
+            }
+            // 显式包含 authPat 分支的路由，当请求携带 `Authorization: Bearer mbt_...` 时豁免前端静态 secret，
+            // 紧随其后的 rbacAuth (-500) 会立即执行密码学 PAT 核验并阻断伪造令牌
+            if (policyAllowsPat(config?.needAuth)) {
+                return (req, res, route) => {
+                    if (extractPatBearerToken(req)) {
+                        return;
+                    }
+                    return needSecretGuard(req, res, route);
+                };
             }
             return needSecretGuard;
         }

@@ -99,7 +99,8 @@ export const CLIENT_REQUIRED_PERMISSIONS = Object.freeze({
 | `anime` | `ANIME_MANAGE` | `anime:manage` | `manage:access`, `ops:notification:anime` | 否 |
 | `media` | `OPS_NOTIFICATION_MEDIA` | `ops:notification:media` | - | 否 |
 | `media` | `MEDIA_INSIDE` | `media:inside` | - | 否 |
-| `media` | `MEDIA_MANAGE` | `media:manage` | `manage:access`, `ops:notification:media` | 否 |
+| `media` | `MEDIA_INGEST` | `media:ingest` | - | 是 |
+| `media` | `MEDIA_MANAGE` | `media:manage` | `manage:access`, `ops:notification:media`, `media:ingest` | 否 |
 
 ---
 
@@ -172,10 +173,10 @@ export const CLIENT_REQUIRED_PERMISSIONS = Object.freeze({
    - 全站 PAT 签发接口 `/account/api-token/*` 统一收口于 `node-account`（路由层强制 `authAuthenticated([NEED_AUTH_CLIENT.ACCOUNT])`）；
    - 请求签发（或默认兜底）的每一个 Scope 及其 `implies` 展开结果，必须同时满足：**在 `patIssuable === true` 白名单内** 且 **当前登录用户自身具备该权限**；
    - `listAvailableScopes({ permissions })` 自动过滤出当前用户允许勾选的 Scope 列表。
-3. **运行期交集生效**：
+3. **运行期交集生效（MCP 与 HTTP `authPat` 通用）**：
    - `verifyApiToken()` 校验令牌未过期、未吊销且所属账号处于 `active` 状态后，实时调用 `resolveUserAccess(uid)` 并计算：
      `effectiveScopes = intersectScopesWithPermissions(token.scopes, access.permissions)`；
-   - 因此即使用户此前签发了包含 `ops:schedule:write` 的长期 PAT，一旦被降权为 `user` 或被禁用，该令牌在 MCP / 接口调用时将立即失去对应权限（`403` / `401`）。
+   - HTTP 路由通过 `authPat(permissions)` 显式启用 PAT 接入（仅允许 `patIssuable === true` 权限点，携带 `Authorization: Bearer mbt_...` 时自动豁免前端静态 `secret`），因此即使用户此前签发了长期 PAT，一旦被降权或禁用，该令牌在 MCP 与 HTTP 接口调用时均会立即失权（`403` / `401`）。
 
 ---
 
