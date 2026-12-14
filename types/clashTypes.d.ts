@@ -89,6 +89,24 @@ export interface ClashSubscriptionResult {
 }
 
 /**
+ * Tailscale 设备覆写配置
+ */
+export interface ClashTailscaleDeviceConfig {
+  /** Tailscale auth-key */
+  authKey: string;
+  /** 可选：覆写 Tailscale 节点的 hostname */
+  hostname?: string;
+}
+
+/**
+ * 读取 Clash 配置文件可选参数
+ */
+export interface ClashFileContentOptions {
+  /** 可选：Tailscale 设备标识（仅 type=tailscale 场景生效） */
+  device?: string;
+}
+
+/**
  * 读取 Clash 配置文件结果
  */
 export interface ClashFileContentResult {

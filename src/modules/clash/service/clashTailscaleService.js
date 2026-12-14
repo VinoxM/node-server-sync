@@ -1,12 +1,24 @@
 import fs from 'fs';
 import path from 'path';
 import clashConst from '../constants/clashFileNameConst.js';
-import yaml from 'yaml';
+import yaml, { isMap, isSeq } from 'yaml';
 import { getItem } from '#utils/objectUtil.js';
 
 /**
  * @typedef {import('#types/clashTypes.d.ts').ClashConfig} ClashConfig
+ * @typedef {import('#types/clashTypes.d.ts').ClashTailscaleDeviceConfig} ClashTailscaleDeviceConfig
  */
+
+const FORBIDDEN_DEVICE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * 判断值是否为普通对象（非 null、非数组）
+ * @param {any} value
+ * @returns {boolean}
+ */
+function isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 
 /**
  * 将 Tailscale 专用的代理节点与分流规则融合追加到给定的 Clash 配置中
@@ -48,6 +60,129 @@ export function concatTailscale(data) {
     }
     dataObj.rules = [...rules, ...(dataObj.rules || [])];
     return dataObj;
+}
+
+/**
+ * 从 `clash.path.tailscale/device-conf.yaml` 解析指定设备的 Tailscale 覆写配置
+ * 支持顶层 `devices:` 映射及顶层扁平映射两种结构；单设备项支持纯字符串（仅 auth-key）或对象（auth-key / hostname）
+ * @param {unknown} device - 请求传入的设备标识
+ * @returns {ClashTailscaleDeviceConfig} 归一化后的设备覆写配置
+ * @throws {object} 设备参数非法、映射文件缺失或未命中配置时抛出 400 错误
+ */
+export function resolveTailscaleDeviceConfig(device) {
+    if (typeof device !== 'string') {
+        __log.warn('[Clash Tailscale] Invalid tailscale device param type.');
+        __throwMessage('Invalid tailscale device.', -1, 400);
+    }
+    const normalizedDevice = device.trim();
+    if (!normalizedDevice || FORBIDDEN_DEVICE_KEYS.has(normalizedDevice)) {
+        __log.warn('[Clash Tailscale] Tailscale device param is blank or forbidden.');
+        __throwMessage('Invalid tailscale device.', -1, 400);
+    }
+
+    const tailscaleConfPath = __env.get('clash.path.tailscale');
+    if (__isBlank(tailscaleConfPath)) {
+        __log.warn('[Clash Tailscale] Tailscale config path is blank.');
+        __throwMessage('Invalid tailscale device.', -1, 400);
+    }
+
+    const devicesConfPath = path.join(tailscaleConfPath, clashConst.TAILSCALE_DEVICE_FILE_NAME);
+    if (!fs.existsSync(devicesConfPath) || !fs.lstatSync(devicesConfPath).isFile()) {
+        __log.warn('[Clash Tailscale] Tailscale devices conf file does not exist.');
+        __throwMessage('Invalid tailscale device.', -1, 400);
+    }
+
+    let parsed;
+    try {
+        const fileStr = fs.readFileSync(devicesConfPath, 'utf8');
+        parsed = yaml.parse(fileStr);
+    } catch (ex) {
+        __log.error(`[Clash Tailscale] Parse devices conf file[${devicesConfPath}] failed.`, ex);
+        __throwMessage('Invalid tailscale device.', -1, 400);
+    }
+
+    let devicesMap = null;
+    if (isPlainObject(parsed)) {
+        if (Object.prototype.hasOwnProperty.call(parsed, 'devices')) {
+            devicesMap = isPlainObject(parsed.devices) ? parsed.devices : {};
+        } else {
+            devicesMap = parsed;
+        }
+    }
+
+    if (!devicesMap || !Object.prototype.hasOwnProperty.call(devicesMap, normalizedDevice)) {
+        __log.warn(`[Clash Tailscale] Tailscale device[${normalizedDevice}] not found.`);
+        __throwMessage('Invalid tailscale device.', -1, 400);
+    }
+
+    const entry = devicesMap[normalizedDevice];
+    let authKey = '';
+    let hostname;
+
+    if (typeof entry === 'string') {
+        authKey = entry.trim();
+    } else if (isPlainObject(entry)) {
+        const rawAuthKey = entry['auth-key'] ?? entry.authKey;
+        if (typeof rawAuthKey === 'string') {
+            authKey = rawAuthKey.trim();
+        }
+        if (typeof entry.hostname === 'string' && entry.hostname.trim().length > 0) {
+            hostname = entry.hostname.trim();
+        }
+    }
+
+    if (!authKey) {
+        __log.warn(`[Clash Tailscale] Tailscale device[${normalizedDevice}] auth-key is blank or invalid.`);
+        __throwMessage('Invalid tailscale device.', -1, 400);
+    }
+
+    return hostname ? { authKey, hostname } : { authKey };
+}
+
+/**
+ * 在保留原有注释与 YAML 格式的前提下，覆写 Clash 配置中 `type: tailscale` 节点的 auth-key 与可选 hostname
+ * @param {string} yamlContent - 原始 latest-tailscale.yaml 文本
+ * @param {ClashTailscaleDeviceConfig} deviceConfig - 设备覆写配置
+ * @returns {string} 覆写后的 YAML 文本
+ * @throws {object} YAML 解析异常或不存在 tailscale 节点时抛出 500 错误
+ */
+export function applyTailscaleDeviceOverride(yamlContent, deviceConfig) {
+    let doc;
+    try {
+        doc = yaml.parseDocument(yamlContent);
+    } catch (ex) {
+        __log.error('[Clash Tailscale] Parse latest-tailscale yaml failed.', ex);
+        __throwMessage('Apply tailscale device config failed.', -1, 500);
+    }
+
+    if (doc.errors && doc.errors.length > 0) {
+        __log.error('[Clash Tailscale] Parse latest-tailscale yaml has syntax errors.', doc.errors[0]);
+        __throwMessage('Apply tailscale device config failed.', -1, 500);
+    }
+
+    const proxies = doc.get('proxies', true);
+    if (!isSeq(proxies)) {
+        __log.error('[Clash Tailscale] Tailscale config missing proxies sequence.');
+        __throwMessage('Apply tailscale device config failed.', -1, 500);
+    }
+
+    let matchedCount = 0;
+    for (const item of proxies.items) {
+        if (isMap(item) && item.get('type') === 'tailscale') {
+            item.set('auth-key', deviceConfig.authKey);
+            if (deviceConfig.hostname) {
+                item.set('hostname', deviceConfig.hostname);
+            }
+            matchedCount++;
+        }
+    }
+
+    if (matchedCount === 0) {
+        __log.error('[Clash Tailscale] No tailscale proxy entry found in latest-tailscale yaml.');
+        __throwMessage('Apply tailscale device config failed.', -1, 500);
+    }
+
+    return doc.toString();
 }
 
 /**

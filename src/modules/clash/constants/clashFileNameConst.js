@@ -23,6 +23,8 @@ export default {
     TAILSCALE_PROXY_FILE_NAME: 'proxy-conf.yaml',
     /** Tailscale 规则集文件名 */
     TAILSCALE_RULES_FILE_NAME: 'rules-conf.yaml',
+    /** Tailscale 设备映射配置文件名 */
+    TAILSCALE_DEVICE_FILE_NAME: 'device-conf.yaml',
     /** 融合 Tailscale 后的最新完整配置文件名 */
     TAILSCALE_LATEST_FILE_NAME: 'latest-tailscale.yaml'
 };

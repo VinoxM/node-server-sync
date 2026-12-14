@@ -30,7 +30,7 @@ export default defineRoutes({
 
     /**
      * 订阅客户端拉取 Clash 配置文件接口
-     * 支持请求头 `secret` 或查询参数 `?secret=...` 鉴权，支持 `?type=tailscale` 切换融合配置
+     * 支持请求头 `secret` 或查询参数 `?secret=...` 鉴权；当 `?type=tailscale` 时必须提供合法的 `&device=<name>` 参数以覆写 Tailscale 设备密钥与主机名
      */
     ["/" + clashFileName]: {
         method: GET,
@@ -45,9 +45,11 @@ export default defineRoutes({
         },
         callback: async (/** @type {ApiRequest} */ req, /** @type {ApiResponse} */ res) => {
             const type = req.query?.type;
-            const fileName = type === 'tailscale' ? clashFileNameConst.TAILSCALE_LATEST_FILE_NAME : clashFileNameConst.LATEST_FILE_NAME;
+            const device = req.query?.device;
+            const isTailscale = type === 'tailscale';
+            const fileName = isTailscale ? clashFileNameConst.TAILSCALE_LATEST_FILE_NAME : clashFileNameConst.LATEST_FILE_NAME;
             const headerFileName = encodeURIComponent(clashFileName);
-            const result = await getClashFileContent(fileName);
+            const result = await getClashFileContent(fileName, isTailscale ? { device } : undefined);
             const headers = {
                 'Access-Control-Allow-Origin': '*',
                 'Content-Type': 'text/plain;charset=UTF8',
