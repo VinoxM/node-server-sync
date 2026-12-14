@@ -17,6 +17,7 @@ export default defineScheduleJob({
     scheduleKey: "downloadSync",
     jobName: "Download Progress Sync",
     defaultCron: "0 */1 * * * *",
+    ignoreOutput: true,
     abortable: true,
     immediate: false,
     meta: {

@@ -1,6 +1,15 @@
 logger:
   level: info
+  fileLevel: debug
   savePath: /home/maou/.github/node-server/log
+  channels:
+    schedule:
+      fileName: schedule.log
+      consoleLevel: warn
+      fileLevel: debug
+      maxFileSize: 1 * 1024 * 1024
+      maxFiles: 3
+      mirrorError: true
 sqlite:
   defaultDB: anime
   dbPath: "@/db"
@@ -89,7 +98,7 @@ schedule:
   mediaCrawl:
     enable: true
     cron: 0 14 0/2 * * *
-  mediaTagClean:
+  mediaClean:
     enable: true
     cron: 0 30 3 * * *
 rss:

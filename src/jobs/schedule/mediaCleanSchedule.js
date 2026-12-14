@@ -7,7 +7,7 @@ import { defineScheduleJob } from "#utils/defineUtil.js";
  * 每天凌晨 3:30 执行一次，自动清理脏 video_tag_map 映射、无视频引用的孤儿标签及无作品的空作者
  */
 export default defineScheduleJob({
-    scheduleKey: "mediaTagClean",
+    scheduleKey: "mediaClean",
     jobName: "Media Tag & Empty Author Clean",
     defaultCron: "0 30 3 * * *",
     ignoreOutput: true,

@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { generateSnowflake } from '#utils/cryptoUtil.js';
 import { resolveStreamMessage } from '#utils/requestUtil.js';
 
-/** @type {AsyncLocalStorage<{ traceId?: string, response?: import('express').Response, streamKeepAlive?: NodeJS.Timeout, [key: string]: any }>} 异步上下文追踪存储器 */
+/** @type {AsyncLocalStorage<{ traceId?: string, logChannel?: string, response?: import('express').Response, streamKeepAlive?: NodeJS.Timeout, [key: string]: any }>} 异步上下文追踪存储器 */
 const storage = new AsyncLocalStorage();
 
 /**
@@ -44,8 +44,17 @@ export const Tracer = {
     getTraceId: () => storage.getStore()?.traceId ?? '-',
 
     /**
+     * 获取当前异步上下文的日志通道标识（未显式声明时返回 null）
+     * @returns {string|null}
+     */
+    getLogChannel: () => {
+        const channel = storage.getStore()?.logChannel;
+        return typeof channel === 'string' && channel.trim() ? channel.trim() : null;
+    },
+
+    /**
      * 获取当前完整的上下文存储对象
-     * @returns {{ traceId?: string, response?: import('express').Response, streamKeepAlive?: NodeJS.Timeout, [key: string]: any }|undefined}
+     * @returns {{ traceId?: string, logChannel?: string, response?: import('express').Response, streamKeepAlive?: NodeJS.Timeout, [key: string]: any }|undefined}
      */
     getStore: () => storage.getStore(),
 
@@ -54,11 +63,13 @@ export const Tracer = {
      * @template T
      * @param {string} prefix - Trace 前缀
      * @param {() => T} fn - 待运行的函数
-     * @returns {void}
+     * @param {Record<string, any>} [extra={}] - 附加到追踪上下文的扩展字段（如 `{ logChannel: 'schedule' }`）
+     * @returns {T}
      */
-    runWithPrefix: (prefix, fn) => {
+    runWithPrefix: (prefix, fn, extra = {}) => {
         const traceId = Tracer.generateTraceId(prefix);
-        Tracer.run({ traceId }, fn);
+        const store = extra && typeof extra === 'object' ? { ...extra, traceId } : { traceId };
+        return Tracer.run(store, fn);
     },
 
     /**

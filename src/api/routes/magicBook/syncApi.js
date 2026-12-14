@@ -37,6 +37,7 @@ export default defineRoutes({
     '/pull': {
         method: POST,
         needAuth: needAuthMagicBookAll,
+        ignoreReturnPrint: true,
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             const { cursor, limit, entity_types, entityTypes } = req.body;
@@ -55,6 +56,7 @@ export default defineRoutes({
     '/push': {
         method: POST,
         needAuth: needAuthMagicBookAll,
+        ignoreReturnPrint: true,
         preCheck: req => checkBodyKeysNotBlank(req, ['device_id']),
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;

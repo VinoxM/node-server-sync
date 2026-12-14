@@ -1,6 +1,12 @@
 import { join as pathJoin } from "path";
 import { initializeDB, getSqliteDB, getRedisClient } from "#core/database/index.js";
-import { destroyLogger, registerLogger, setupLoggerLevel, setupLoggerWorker } from "#core/logger/index.js";
+import {
+    destroyLogger,
+    registerLogger,
+    setupLoggerConfig,
+    setupLoggerWorker,
+    subscribeLoggerConfig
+} from "#core/logger/index.js";
 import { createContext } from "#core/context/index.js";
 import { evaluate } from 'mathjs';
 import { initializeSshScripts } from "#modules/ssh/sshScriptService.js";
@@ -158,8 +164,10 @@ async function setupGlobal(rootPath) {
         isDev: () => applicationContext.isActive?.('dev')
     };
 
-    // 8. 启动日志后台工作线程 (Worker) 并执行配置体检（仅告警不阻断启动）
-    setupLoggerWorker(__env.get('logger.savePath'));
+    // 8. 启动多通道日志后台工作线程 (Worker)、注册配置热更订阅并执行配置体检（仅告警不阻断启动）
+    const loggerConfig = __env.get('logger', {});
+    setupLoggerWorker(loggerConfig?.savePath, loggerConfig);
+    subscribeLoggerConfig();
     await runConfigAudit({ trigger: 'startup' });
 
     // 9. 初始化数据库并挂载实例
@@ -223,6 +231,6 @@ export async function tryStartApplication(rootPath, callback) {
  */
 export async function reloadApplicationContext() {
     const config = await applicationContext.load();
-    setupLoggerLevel(config?.logger?.level);
+    setupLoggerConfig(config?.logger);
     applicationContext.refreshContext();
 }

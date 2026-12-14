@@ -2,6 +2,7 @@ import path from 'node:path';
 import nodeSchedule from 'node-schedule';
 import { importFolderScripts } from '#utils/importUtil.js';
 import { Tracer } from '#core/infra/tracer.js';
+import { SCHEDULE_LOG_CHANNEL } from '#core/logger/logger.js';
 import { ContextSubscribe } from '#core/context/subscribe.js';
 import { SCHEDULE_GROUP } from '#constants/scheduleConst.js';
 import { pushNotification } from '#notification';
@@ -347,25 +348,26 @@ class ScheduleJob {
             const signal = this.#abortController.signal;
 
             const runType = isManual ? 'Manual Execute' : 'Execute';
-            this.#ignoreOutput || __log.info(`[Schedule] Job ${runType}: ${this.#jobName}`);
+            (this.#ignoreOutput && !isManual) || __log.info(`[Schedule] Job ${runType}: ${this.#jobName}`);
 
-            this.#runningPromise = this.#runAttempt(1, signal).finally(() => {
+            this.#runningPromise = this.#runAttempt(1, signal, isManual).finally(() => {
                 this.#isRunning = false;
                 this.#runningPromise = null;
                 this.#abortController = null;
             });
 
             return this.#runningPromise;
-        });
+        }, { logChannel: SCHEDULE_LOG_CHANNEL });
     }
 
     /**
      * 执行单次任务尝试及递归重试
      * @param {number} attempt - 当前尝试序号 (从 1 开始)
      * @param {AbortSignal} signal - 协同取消信号
+     * @param {boolean} [isManual=false] - 是否为手动触发调用
      * @returns {Promise<void>}
      */
-    async #runAttempt(attempt, signal) {
+    async #runAttempt(attempt, signal, isManual = false) {
         if (signal?.aborted) {
             __log.warn(`[Schedule] Job [${this.#jobName}] was aborted before attempt ${attempt}.`);
             return;
@@ -388,7 +390,7 @@ class ScheduleJob {
             this.#stats.successRuns++;
             this.#stats.lastDuration = Date.now() - startTime;
             this.#clearRetryTimer();
-            this.#ignoreOutput || __log.info(`[Schedule] Job Finished: ${this.#jobName} (used ${this.#stats.lastDuration}ms)`);
+            (this.#ignoreOutput && !isManual) || __log.info(`[Schedule] Job Finished: ${this.#jobName} (used ${this.#stats.lastDuration}ms)`);
         } catch (ex) {
             if (signal?.aborted) {
                 __log.warn(`[Schedule] Job [${this.#jobName}] aborted with error caught: ${ex?.message || ex}`);
@@ -417,8 +419,8 @@ class ScheduleJob {
                         this.#retryTimer = null;
                         if (!signal?.aborted) {
                             await Tracer.runWithPrefix(this.#generateTracePrefix(), () => {
-                                return this.#runAttempt(attempt + 1, signal);
-                            });
+                                return this.#runAttempt(attempt + 1, signal, isManual);
+                            }, { logChannel: SCHEDULE_LOG_CHANNEL });
                         }
                         resolve();
                     }, interval);

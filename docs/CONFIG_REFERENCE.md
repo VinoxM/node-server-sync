@@ -22,8 +22,20 @@
 | 配置键 (`Key`) | 类型 | 默认值 | 热更新 | 敏感 | 说明 |
 | :--- | :--- | :--- | :---: | :---: | :--- |
 | `profiles.active` | `string` | `"main,sqlite"` | 否 | 否 | 默认激活的配置 Profile 列表（逗号分隔，可被启动参数 --active 叠加） |
-| `logger.level` | `enum` | `"info"` | 否 | 否 | 全局日志输出级别（debug / info / warn / error） |
+| `logger.level` | `enum` | `"info"` | 是 | 否 | 全局默认日志输出级别（off / error / warn / info / debug），同时作为 consoleLevel 与 fileLevel 的兜底值 |
+| `logger.consoleLevel` | `enum` | — | 是 | 否 | 全局默认控制台输出级别（off / error / warn / info / debug，缺省继承 logger.level） |
+| `logger.fileLevel` | `enum` | — | 是 | 否 | 全局默认文件落盘级别（off / error / warn / info / debug，缺省继承 logger.level） |
 | `logger.savePath` | `string` | — | 否 | 否 | 日志文件持久化目录路径（支持 @/ 相对项目根目录） |
+| `logger.maxFileSize` | `number \| mathExpr (bytes)` | `1048576` | 否 | 否 | 单通道日志文件轮转体积上限（字节，支持 mathjs 表达式，默认 1MB） |
+| `logger.maxFiles` | `number` | `5` | 否 | 否 | 单通道最大历史轮转日志文件保留份数（默认 5） |
+| `logger.channels` | `Record<channel, { fileName?, level?, consoleLevel?, fileLevel?, maxFileSize?, maxFiles?, mirrorError? }>` | `{}` | 是 | 否 | 按日志通道覆写落盘文件名、轮转配额、控制台/文件独立级别与 ERROR 主通道镜像策略（如 schedule） |
+| `logger.channels.<name>.fileName` | `string` | — | 否 | 否 | 通道日志文件名（单文件名，默认 default=logger.log、其余=<channel>.log） |
+| `logger.channels.<name>.level` | `enum` | — | 是 | 否 | 该通道默认日志级别（off / error / warn / info / debug） |
+| `logger.channels.<name>.consoleLevel` | `enum` | — | 是 | 否 | 该通道控制台输出级别（默认继承 channels.<ch>.level -> logger.consoleLevel -> logger.level） |
+| `logger.channels.<name>.fileLevel` | `enum` | — | 是 | 否 | 该通道文件落盘级别（默认继承 channels.<ch>.level -> logger.fileLevel -> logger.level） |
+| `logger.channels.<name>.maxFileSize` | `number \| mathExpr (bytes)` | — | 否 | 否 | 该通道单文件轮转上限（字节，支持 mathjs 表达式，默认继承 logger.maxFileSize） |
+| `logger.channels.<name>.maxFiles` | `number` | — | 否 | 否 | 该通道最大历史轮转文件份数（默认继承 logger.maxFiles） |
+| `logger.channels.<name>.mirrorError` | `boolean` | — | 是 | 否 | 非 default 通道的 ERROR 日志是否镜像一份写入主通道 logger.log（默认 true） |
 | `server.port` | `number` | `8800` | 否 | 否 | HTTP / WebSocket 服务监听端口 |
 | `server.cors` | `boolean` | `true` | 否 | 否 | 是否启用 Express CORS 跨域响应头 |
 | `sqlite.defaultDB` | `string` | `"anime"` | 否 | 否 | 未指定 dbName 时默认使用的 SQLite 逻辑库名称 |

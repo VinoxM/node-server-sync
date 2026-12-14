@@ -1,16 +1,23 @@
 import fs from 'fs';
+import path from 'path';
 import { Worker } from 'worker_threads';
+import { evaluate } from 'mathjs';
 import { dateFormatForLog } from '#utils/dateUtil.js';
 import { Tracer } from '../infra/tracer.js';
+
+export const DEFAULT_LOG_CHANNEL = 'default';
+export const SCHEDULE_LOG_CHANNEL = 'schedule';
+const CHANNEL_NAME_REGEX = /^[a-zA-Z0-9_-]{1,32}$/;
 
 /**
  * 默认 Worker 异步日志落盘配置项
  */
-const workerOptions = {
+const DEFAULT_WORKER_OPTIONS = Object.freeze({
+    fileName: 'logger.log',
     maxFileSize: 1 * 1024 * 1024,
     maxFiles: 5,
     flushInterval: 2000
-};
+});
 
 /**
  * 判断字符串是否为空白
@@ -18,7 +25,30 @@ const workerOptions = {
  * @returns {boolean}
  */
 function isBlankString(str) {
-    return str === undefined || str === null || typeof str !== 'string' || str.length === 0;
+    return str === undefined || str === null || typeof str !== 'string' || str.trim().length === 0;
+}
+
+/**
+ * 解析正整数配置值（支持数字或 mathjs 数值表达式字符串，如 `1 * 1024 * 1024`）
+ * @param {any} value
+ * @param {number} fallback
+ * @returns {number}
+ */
+function resolvePositiveInt(value, fallback) {
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        return Math.floor(value);
+    }
+    if (typeof value === 'string' && value.trim()) {
+        try {
+            const evaluated = evaluate(value.trim());
+            if (typeof evaluated === 'number' && Number.isFinite(evaluated) && evaluated > 0) {
+                return Math.floor(evaluated);
+            }
+        } catch {
+            // 非法表达式回退默认值
+        }
+    }
+    return fallback;
 }
 
 /**
@@ -59,6 +89,9 @@ function generateTraceStd(traceId) {
  * 日志级别模型类
  */
 export class LoggerLevel {
+    /** @type {LoggerLevel} 阈值专用关闭哨兵级别（不作为 `__log.off` 输出方法挂载） */
+    static OFF = new LoggerLevel(-100, 'off');
+
     /** @type {{ ORIGIN: LoggerLevel, LOG: LoggerLevel, ERROR: LoggerLevel, WARN: LoggerLevel, INFO: LoggerLevel, DEBUG: LoggerLevel }} 预定义级别常量集合 */
     static instance = {
         ORIGIN: new LoggerLevel(-2, 'print'),
@@ -70,22 +103,33 @@ export class LoggerLevel {
     };
 
     /**
-     * 将输入参数转换为标准 LoggerLevel 实例
+     * 将输入参数转换为标准 LoggerLevel 实例（支持 `off` / `error` / `warn` / `info` / `debug` 及数值）
      * @param {LoggerLevel|number|string} level - 级别入参
-     * @returns {LoggerLevel} 标准级别对象
+     * @param {LoggerLevel|null} [fallback=LoggerLevel.instance.INFO] - 无法解析时的回退值
+     * @returns {LoggerLevel|null} 标准级别对象
      */
-    static of(level) {
+    static of(level, fallback = LoggerLevel.instance.INFO) {
         if (level instanceof LoggerLevel) {
             return level;
         }
         if (typeof level === 'number') {
-            return Object.values(LoggerLevel.instance).find(l => l.value === level) ?? LoggerLevel.instance.INFO;
+            if (level === LoggerLevel.OFF.value) return LoggerLevel.OFF;
+            return Object.values(LoggerLevel.instance).find(l => l.value === level) ?? fallback;
         }
         if (typeof level === 'string') {
-            const levelNum = parseInt(level);
-            return Object.values(LoggerLevel.instance).find(l => l.value === levelNum || l.label === level) ?? LoggerLevel.instance.INFO;
+            const normalized = level.trim().toLowerCase();
+            if (!normalized) return fallback;
+            if (normalized === LoggerLevel.OFF.label) return LoggerLevel.OFF;
+            const byLabel = Object.values(LoggerLevel.instance).find(l => l.label === normalized);
+            if (byLabel) return byLabel;
+            if (/^-?\d+$/.test(normalized)) {
+                const levelNum = parseInt(normalized, 10);
+                if (levelNum === LoggerLevel.OFF.value) return LoggerLevel.OFF;
+                return Object.values(LoggerLevel.instance).find(l => l.value === levelNum) ?? fallback;
+            }
+            return fallback;
         }
-        return LoggerLevel.instance.INFO;
+        return fallback;
     }
 
     /** @type {number} 级别数值优先级 */
@@ -143,11 +187,16 @@ class Logger {
     constructor(level, stdPrefix = '', afterPrint) {
         if (!(level instanceof LoggerLevel)) throw new Error(`Logger level must be LoggerLevel instance.`);
         this.#level = level;
+        this.#stdPrefix = stdPrefix;
         this.setAfterPrint(afterPrint);
     }
 
     get level() {
         return this.#level;
+    }
+
+    get hasAfterPrint() {
+        return typeof this.#afterPrint === 'function';
     }
 
     setAfterPrint(afterPrint) {
@@ -162,14 +211,27 @@ class Logger {
 }
 
 /**
- * 多级别日志调度与全局管理核心类
+ * 多级别、多通道日志调度与全局管理核心类
+ * 支持按通道独立控制控制台输出级别与文件落盘级别（三层继承）、`off` 抑制以及非主通道 `ERROR` 镜像
  */
 class LogHandler {
     /** @type {Map<LoggerLevel, Logger>} 级别到 Logger 实例映射字典 */
     #loggerMapping = new Map();
 
-    /** @type {LoggerLevel} 当前全局生效的最低日志级别 */
+    /** @type {LoggerLevel} 全局默认日志级别 */
     #loggerLevel = LoggerLevel.instance.INFO;
+
+    /** @type {LoggerLevel|null} 全局控制台输出级别（未配置时继承 `#loggerLevel`） */
+    #consoleLevel = null;
+
+    /** @type {LoggerLevel|null} 全局文件落盘级别（未配置时继承 `#loggerLevel`） */
+    #fileLevel = null;
+
+    /** @type {Map<string, { level: LoggerLevel|null, consoleLevel: LoggerLevel|null, fileLevel: LoggerLevel|null, mirrorError: boolean }>} 按通道覆写规则表 */
+    #channelConfigs = new Map();
+
+    /** @type {string} 最近一次生效配置签名（用于热更新去重打印） */
+    #lastConfigSignature = '';
 
     /** @type {LogWorker} 异步日志文件落盘 Worker 调度器 */
     #logWorker = new LogWorker();
@@ -221,51 +283,228 @@ class LogHandler {
     }
 
     /**
-     * 判断当前级别是否满足输出阈值
-     * @param {LoggerLevel} level - 待输出级别
-     * @param {any[]} message - 消息入参
-     * @returns {boolean}
+     * 解析当前日志归属通道：优先 `Tracer.getLogChannel()`，其次 `JOB_` 前缀兜底 `schedule`，其余 `default`
+     * @param {string} traceId
+     * @returns {string}
      */
-    #shouldPrint(level, message) {
-        return message.length > 0 && this.#loggerLevel.value >= level.value;
+    #resolveChannel(traceId) {
+        const ctxChannel = Tracer.getLogChannel();
+        if (typeof ctxChannel === 'string' && CHANNEL_NAME_REGEX.test(ctxChannel)) {
+            return ctxChannel;
+        }
+        if (typeof traceId === 'string' && traceId.startsWith('JOB_')) {
+            return SCHEDULE_LOG_CHANNEL;
+        }
+        return DEFAULT_LOG_CHANNEL;
     }
 
     /**
-     * 核心日志调度输出逻辑（包含控制台彩色打印、TraceId 提取、异步落盘 Worker 转发与钩子回调）
+     * 按三层继承链解析指定通道与目标（console / file）的生效日志级别阈值
+     * - console: `channels.<ch>.consoleLevel` -> `channels.<ch>.level` -> `logger.consoleLevel` -> `logger.level`
+     * - file:    `channels.<ch>.fileLevel`    -> `channels.<ch>.level` -> `logger.fileLevel`    -> `logger.level`
+     * @param {string} channel
+     * @param {'console'|'file'} target
+     * @returns {LoggerLevel}
+     */
+    #resolveTargetLevel(channel, target) {
+        const chCfg = this.#channelConfigs.get(channel);
+        if (target === 'console') {
+            return chCfg?.consoleLevel ?? chCfg?.level ?? this.#consoleLevel ?? this.#loggerLevel;
+        }
+        return chCfg?.fileLevel ?? chCfg?.level ?? this.#fileLevel ?? this.#loggerLevel;
+    }
+
+    /**
+     * 判断非主通道是否开启 ERROR 镜像写入主通道（默认开启）
+     * @param {string} channel
+     * @returns {boolean}
+     */
+    #shouldMirrorError(channel) {
+        if (channel === DEFAULT_LOG_CHANNEL) return false;
+        const chCfg = this.#channelConfigs.get(channel);
+        return chCfg?.mirrorError ?? true;
+    }
+
+    /**
+     * 判断当前级别是否满足控制台输出阈值
+     * @param {string} channel
+     * @param {LoggerLevel} level
+     * @param {any[]} message
+     * @returns {boolean}
+     */
+    #shouldPrint(channel, level, message) {
+        if (message.length === 0) return false;
+        const threshold = this.#resolveTargetLevel(channel, 'console');
+        return threshold.value >= level.value;
+    }
+
+    /**
+     * 判断当前级别是否满足文件落盘阈值
+     * @param {string} channel
+     * @param {LoggerLevel} level
+     * @param {any[]} message
+     * @returns {boolean}
+     */
+    #shouldWriteFile(channel, level, message) {
+        if (message.length === 0) return false;
+        const threshold = this.#resolveTargetLevel(channel, 'file');
+        return threshold.value >= level.value;
+    }
+
+    /**
+     * 核心日志调度输出逻辑（按通道执行控制台分级打印、异步落盘分级路由、ERROR 镜像与钩子回调）
      * @param {LoggerLevel} level
      * @param {...any} message
      */
     #handleLog(level, ...message) {
+        if (!message || message.length === 0) return;
+
+        const traceId = Tracer.getTraceId();
+        const channel = this.#resolveChannel(traceId);
+        const printConsole = this.#shouldPrint(channel, level, message);
+        const workerReady = this.#logWorker.ready;
+        const writeFile = workerReady && this.#shouldWriteFile(channel, level, message);
+        const mirrorToDefault = workerReady
+            && channel !== DEFAULT_LOG_CHANNEL
+            && level === LoggerLevel.instance.ERROR
+            && this.#shouldMirrorError(channel)
+            && this.#shouldWriteFile(DEFAULT_LOG_CHANNEL, level, message);
+        const logger = this.#loggerMapping.get(level);
+        const hasAfterPrint = Boolean(logger?.hasAfterPrint);
+
+        // 快路径：控制台、文件落盘、镜像与后置钩子均未命中时直接跳过序列化开销
+        if (!printConsole && !writeFile && !mirrorToDefault && !hasAfterPrint) {
+            return;
+        }
+
         const timestamp = Date.now();
         const msgArr = this.#formatMessage(message);
-        const traceId = Tracer.getTraceId();
-        if (this.#shouldPrint(level, message)) {
+
+        if (printConsole) {
             LOGGER_LEVEL_PRINTER.get(level)?.(msgArr, timestamp, this.#stdLevelPrefix, traceId);
         }
-        if (this.#logWorker.ready) {
-            this.#logWorker.log(level.label, msgArr.join(' '), timestamp, traceId);
+        if (writeFile || mirrorToDefault) {
+            const joined = msgArr.join(' ');
+            if (writeFile) {
+                this.#logWorker.log(level.label, joined, timestamp, traceId, channel);
+            }
+            if (mirrorToDefault) {
+                this.#logWorker.log(level.label, `[Channel:${channel}] ${joined}`, timestamp, traceId, DEFAULT_LOG_CHANNEL);
+            }
         }
-        const logger = this.#loggerMapping.get(level);
         logger?.afterPrint(msgArr, timestamp);
     }
 
     /**
-     * 初始化异步日志 Worker
-     * @param {string} savePath - 存储路径
-     * @param {string} fileName - 文件名
+     * 构建当前运行期配置的可序列化快照与签名
      */
-    initializeLoggerWorker(savePath, fileName) {
-        this.#logWorker.initialize(savePath, fileName, this.#stdLevelPrefix);
+    getConfigSnapshot() {
+        const channels = {};
+        const sortedNames = Array.from(this.#channelConfigs.keys()).sort();
+        for (const name of sortedNames) {
+            const cfg = this.#channelConfigs.get(name);
+            channels[name] = {
+                level: cfg.level?.label ?? null,
+                consoleLevel: cfg.consoleLevel?.label ?? null,
+                fileLevel: cfg.fileLevel?.label ?? null,
+                effectiveConsoleLevel: this.#resolveTargetLevel(name, 'console').label,
+                effectiveFileLevel: this.#resolveTargetLevel(name, 'file').label,
+                mirrorError: cfg.mirrorError
+            };
+        }
+        return {
+            level: this.#loggerLevel.label,
+            consoleLevel: this.#consoleLevel?.label ?? null,
+            fileLevel: this.#fileLevel?.label ?? null,
+            effectiveConsoleLevel: this.#resolveTargetLevel(DEFAULT_LOG_CHANNEL, 'console').label,
+            effectiveFileLevel: this.#resolveTargetLevel(DEFAULT_LOG_CHANNEL, 'file').label,
+            channels
+        };
     }
 
     /**
-     * 设置当前生效的日志级别阈值
+     * 初始化异步日志 Worker（兼容单文件名字符串与多通道配置对象）
+     * @param {string} savePath - 存储路径
+     * @param {string|Record<string, any>} [fileNameOrConfig='logger.log'] - 文件名或完整 logger 配置对象
+     */
+    initializeLoggerWorker(savePath, fileNameOrConfig = 'logger.log') {
+        this.#logWorker.initialize(savePath, fileNameOrConfig, this.#stdLevelPrefix);
+        Tracer.runClearly(() => {
+            this.#handleLog(LoggerLevel.instance.DEBUG, `[LogHandler] Logger worker initialized (savePath=${savePath})`);
+        });
+    }
+
+    /**
+     * 应用完整日志配置（支持全局 level / consoleLevel / fileLevel 与 channels 按通道覆写热更新）
+     * @param {Record<string, any>} [loggerConfig={}]
+     * @param {boolean} [ignorePrint=false]
+     */
+    applyConfig(loggerConfig = {}, ignorePrint = false) {
+        const cfg = (loggerConfig && typeof loggerConfig === 'object') ? loggerConfig : {};
+        this.#loggerLevel = LoggerLevel.of(cfg.level, LoggerLevel.instance.INFO);
+        this.#consoleLevel = cfg.consoleLevel !== undefined && cfg.consoleLevel !== null && cfg.consoleLevel !== ''
+            ? LoggerLevel.of(cfg.consoleLevel, null)
+            : null;
+        this.#fileLevel = cfg.fileLevel !== undefined && cfg.fileLevel !== null && cfg.fileLevel !== ''
+            ? LoggerLevel.of(cfg.fileLevel, null)
+            : null;
+
+        const nextChannels = new Map();
+        if (cfg.channels && typeof cfg.channels === 'object') {
+            for (const [rawName, rawChCfg] of Object.entries(cfg.channels)) {
+                const name = String(rawName).trim();
+                if (!CHANNEL_NAME_REGEX.test(name) || !rawChCfg || typeof rawChCfg !== 'object') {
+                    continue;
+                }
+                nextChannels.set(name, {
+                    level: rawChCfg.level !== undefined && rawChCfg.level !== null && rawChCfg.level !== ''
+                        ? LoggerLevel.of(rawChCfg.level, null)
+                        : null,
+                    consoleLevel: rawChCfg.consoleLevel !== undefined && rawChCfg.consoleLevel !== null && rawChCfg.consoleLevel !== ''
+                        ? LoggerLevel.of(rawChCfg.consoleLevel, null)
+                        : null,
+                    fileLevel: rawChCfg.fileLevel !== undefined && rawChCfg.fileLevel !== null && rawChCfg.fileLevel !== ''
+                        ? LoggerLevel.of(rawChCfg.fileLevel, null)
+                        : null,
+                    mirrorError: typeof rawChCfg.mirrorError === 'boolean' ? rawChCfg.mirrorError : true
+                });
+            }
+        }
+        this.#channelConfigs = nextChannels;
+
+        const snapshot = this.getConfigSnapshot();
+        const signature = JSON.stringify(snapshot);
+        const changed = signature !== this.#lastConfigSignature;
+        this.#lastConfigSignature = signature;
+
+        if (!ignorePrint && changed) {
+            const channelSummary = Object.entries(snapshot.channels)
+                .map(([ch, c]) => `${ch}(console=${c.effectiveConsoleLevel}, file=${c.effectiveFileLevel}, mirrorError=${c.mirrorError})`)
+                .join(', ');
+            const suffix = channelSummary ? `, channels=[${channelSummary}]` : '';
+            Tracer.runClearly(() => {
+                this.#handleLog(
+                    LoggerLevel.instance.INFO,
+                    `[LogHandler] Setup logger config: console=${snapshot.effectiveConsoleLevel}, file=${snapshot.effectiveFileLevel}${suffix}`
+                );
+            });
+        }
+    }
+
+    /**
+     * 设置当前生效的全局日志级别阈值（向下兼容单参数入口）
      * @param {LoggerLevel|number|string} loggerLevel - 日志级别
      * @param {boolean} [ignorePrint=false] - 是否忽略切换日志输出
      */
     setLoggerLevel(loggerLevel, ignorePrint = false) {
-        this.#loggerLevel = LoggerLevel.of(loggerLevel);
-        ignorePrint || this.#handleLog(this.#loggerLevel, `[LogHandler] Setup logger level: ${this.#loggerLevel.label}`);
+        this.#loggerLevel = LoggerLevel.of(loggerLevel, LoggerLevel.instance.INFO);
+        const snapshot = this.getConfigSnapshot();
+        this.#lastConfigSignature = JSON.stringify(snapshot);
+        if (!ignorePrint) {
+            Tracer.runClearly(() => {
+                this.#handleLog(LoggerLevel.instance.INFO, `[LogHandler] Setup logger level: ${this.#loggerLevel.label}`);
+            });
+        }
     }
 
     /**
@@ -274,7 +513,7 @@ class LogHandler {
      * @param {(msgArr: any[], timestamp: number) => void} [afterPrint]
      */
     registerLogger(logLevel, afterPrint) {
-        this.#loggerMapping.set(logLevel, new Logger(logLevel, afterPrint));
+        this.#loggerMapping.set(logLevel, new Logger(logLevel, this.#stdLevelPrefix, afterPrint));
     }
 
     /**
@@ -301,6 +540,34 @@ class LogHandler {
     }
 
     /**
+     * 获取面向当前 LogHandler 的本地日志函数集合（适用于隔离单元测试，不污染 globalThis）
+     * @returns {Record<string, (...message: any[]) => void>}
+     */
+    createLoggerFacade() {
+        const facade = {};
+        this.#loggerMapping.forEach((_logger, level) => {
+            facade[level.label] = (...message) => this.#handleLog(level, ...message);
+        });
+        return Object.freeze(facade);
+    }
+
+    /**
+     * 强制刷新后台 Worker 所有活跃通道的缓冲区
+     * @returns {Promise<any>}
+     */
+    async flush() {
+        return this.#logWorker.flush();
+    }
+
+    /**
+     * 获取后台 Worker 写入与轮转统计指标
+     * @returns {Promise<any>}
+     */
+    async getStats() {
+        return this.#logWorker.getStats();
+    }
+
+    /**
      * 关闭日志处理器与落盘 Worker
      * @returns {Promise<void>}
      */
@@ -310,11 +577,11 @@ class LogHandler {
 }
 
 /**
- * 主线程与后台日志 Worker 通信封装类
+ * 主线程与后台单 Worker 多通道日志通信封装类
  */
 class LogWorker {
-    /** @type {Worker} Node.js 工作线程实例 */
-    #worker;
+    /** @type {Worker|null} Node.js 工作线程实例 */
+    #worker = null;
 
     /** @type {Map<number, { resolve: Function, reject: Function }>} 消息响应等待 Promise 回调 Map */
     #pending = new Map();
@@ -341,36 +608,74 @@ class LogWorker {
     }
 
     get ready() {
-        return this.#initialized;
+        return this.#initialized && !this.#isClosed;
+    }
+
+    /**
+     * 规范化传入 Worker 的通道落盘配置
+     * @param {string|Record<string, any>} optionsOrFileName
+     */
+    #normalizeWorkerOptions(optionsOrFileName) {
+        const opts = typeof optionsOrFileName === 'string'
+            ? { fileName: optionsOrFileName }
+            : (optionsOrFileName && typeof optionsOrFileName === 'object' ? optionsOrFileName : {});
+
+        const fileName = !isBlankString(opts.fileName) ? String(opts.fileName).trim() : DEFAULT_WORKER_OPTIONS.fileName;
+        const maxFileSize = resolvePositiveInt(opts.maxFileSize, DEFAULT_WORKER_OPTIONS.maxFileSize);
+        const maxFiles = resolvePositiveInt(opts.maxFiles, DEFAULT_WORKER_OPTIONS.maxFiles);
+        const flushInterval = resolvePositiveInt(opts.flushInterval, DEFAULT_WORKER_OPTIONS.flushInterval);
+
+        const channels = {};
+        if (opts.channels && typeof opts.channels === 'object') {
+            for (const [rawName, rawChCfg] of Object.entries(opts.channels)) {
+                const name = String(rawName).trim();
+                if (!CHANNEL_NAME_REGEX.test(name) || !rawChCfg || typeof rawChCfg !== 'object') {
+                    continue;
+                }
+                const chEntry = {};
+                if (!isBlankString(rawChCfg.fileName)) {
+                    chEntry.fileName = String(rawChCfg.fileName).trim();
+                }
+                if (rawChCfg.maxFileSize !== undefined && rawChCfg.maxFileSize !== null) {
+                    chEntry.maxFileSize = resolvePositiveInt(rawChCfg.maxFileSize, maxFileSize);
+                }
+                if (rawChCfg.maxFiles !== undefined && rawChCfg.maxFiles !== null) {
+                    chEntry.maxFiles = resolvePositiveInt(rawChCfg.maxFiles, maxFiles);
+                }
+                channels[name] = chEntry;
+            }
+        }
+
+        return { fileName, maxFileSize, maxFiles, flushInterval, channels };
     }
 
     /**
      * 启动并初始化后台工作线程
      * @param {string} basePath - 日志目录
-     * @param {string} [fileName='logger.log'] - 文件名
+     * @param {string|Record<string, any>} [optionsOrFileName='logger.log'] - 文件名或 logger 配置对象
      * @param {string} [stdLevelPrefix=''] - 前缀
      */
-    initialize(basePath, fileName = 'logger.log', stdLevelPrefix = '') {
-        if (this.#initialized) return;
-        const folder = __join(basePath);
+    initialize(basePath, optionsOrFileName = 'logger.log', stdLevelPrefix = '') {
+        if (this.#initialized || this.#isClosed) return;
+        const folder = typeof globalThis.__join === 'function' ? globalThis.__join(basePath) : path.resolve(basePath);
         fs.existsSync(folder) || fs.mkdirSync(folder, { recursive: true });
         if (!fs.lstatSync(folder).isDirectory()) {
             throw new Error(`${folder} not a directory.`);
         }
         this.#levelPrefix = generateStdLevelPrefix(stdLevelPrefix);
-        this.log('debug', `Logger use basePath: ${basePath}`);
+        const normalized = this.#normalizeWorkerOptions(optionsOrFileName);
         this.#worker = new Worker(new URL('./logWorker.js', import.meta.url), {
             workerData: {
                 basePath: folder,
-                fileName,
                 stdMaxLen: 5 + this.#levelPrefix.length,
-                ...workerOptions
+                ...normalized
             }
         });
         this.#setupWorker();
         this.#initialized = true;
         this.#send('initialized');
-        for (const b of this.#buffer) {
+        const buffered = this.#buffer.splice(0, this.#buffer.length);
+        for (const b of buffered) {
             const { type, data, timestamp } = b;
             this.#post(type, data, timestamp);
         }
@@ -386,7 +691,7 @@ class LogWorker {
 
             if (callback) {
                 if (error) {
-                    console.log(error);
+                    console.error(error);
                     callback.reject(new Error(error));
                 } else {
                     callback.resolve(data);
@@ -395,14 +700,15 @@ class LogWorker {
             }
 
             if (type === 'rotate') {
-                console.log(`日志文件轮转: ${data.oldFile} -> ${data.newFile}`);
+                const chLabel = data?.channel ? `[${data.channel}] ` : '';
+                console.log(`${chLabel}日志文件轮转: ${data.oldFile} -> ${data.newFile}`);
             }
         });
         worker.on('error', (error) => {
             console.error('Worker 错误:', error);
         });
         worker.on('exit', (code) => {
-            if (code !== 0) {
+            if (code !== 0 && !this.#isClosed) {
                 console.error(`Worker 停止，退出码: ${code}`);
             }
         });
@@ -440,20 +746,22 @@ class LogWorker {
      */
     async #send(type, data = {}, timestamp) {
         timestamp ??= new Date().getTime();
-        if (this.#initialized) {
+        if (this.#initialized && !this.#isClosed) {
             return this.#post(type, data, timestamp);
-        } else {
+        } else if (!this.#isClosed) {
             this.#buffer.push({ type, data, timestamp });
             return Promise.resolve();
         }
+        return Promise.resolve();
     }
 
     /**
-     * 触发缓冲区刷盘
+     * 触发全通道缓冲区刷盘
      * @returns {Promise<any>}
      */
-    async #flush() {
-        return this.#send('flush');
+    async flush() {
+        if (!this.#worker || !this.#initialized || this.#isClosed) return;
+        return this.#post('flush', {}, Date.now());
     }
 
     /**
@@ -461,7 +769,8 @@ class LogWorker {
      * @returns {Promise<any>}
      */
     async getStats() {
-        return this.#send('stats');
+        if (!this.#worker || !this.#initialized || this.#isClosed) return null;
+        return this.#post('stats', {}, Date.now());
     }
 
     /**
@@ -470,18 +779,20 @@ class LogWorker {
      * @param {string} message - 内容
      * @param {number} timestamp - 时间戳
      * @param {string} traceId - TraceId
+     * @param {string} [channel='default'] - 日志通道名
      * @returns {Promise<any>}
      */
-    async log(logLevel, message, timestamp, traceId) {
+    async log(logLevel, message, timestamp, traceId, channel = DEFAULT_LOG_CHANNEL) {
         return this.#send('log', {
-            message: message,
+            channel,
+            message,
             level: this.#levelPrefix + logLevel,
             traceId
         }, timestamp);
     }
 
     /**
-     * 关闭 Worker 并等待最后刷盘完成（具备幂等性，支持并发与多次重复调用）
+     * 关闭 Worker 并等待所有通道最终刷盘完成（具备幂等性，支持并发与多次重复调用）
      * @returns {Promise<void>}
      */
     async close() {
@@ -490,17 +801,32 @@ class LogWorker {
         }
         this.#isClosed = true;
         this.#initialized = false;
+        if (!this.#worker) {
+            this.#closePromise = Promise.resolve();
+            return this.#closePromise;
+        }
+        const worker = this.#worker;
         this.#closePromise = (async () => {
-            await this.#flush();
-            return new Promise((resolve, reject) => {
-                const id = ++this.#messageId;
-                this.#pending.set(id, { resolve, reject });
-                this.#worker.postMessage({ id, type: 'close' });
-            });
+            try {
+                await new Promise((resolve, reject) => {
+                    const id = ++this.#messageId;
+                    this.#pending.set(id, { resolve, reject });
+                    worker.postMessage({
+                        id,
+                        type: 'close',
+                        data: { timestamp: Date.now() }
+                    });
+                });
+            } finally {
+                await worker.terminate().catch(() => {});
+                this.#worker = null;
+                this.#pending.clear();
+            }
         })();
         return this.#closePromise;
     }
 }
 
 export const LOGGER_LEVEL = Object.freeze(LoggerLevel.instance);
+export const LOGGER_LEVEL_OFF = LoggerLevel.OFF;
 export default LogHandler;
