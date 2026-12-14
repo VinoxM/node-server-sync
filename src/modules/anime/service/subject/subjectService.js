@@ -234,3 +234,13 @@ export async function updateSubjectNsfw(id, nsfw) {
     const { bangumiId } = subject;
     await subjectsRep.updateOne({ bangumiId, nsfw }, ['nsfw']);
 }
+
+export async function updateSubjectTotalEpisodes(id, totalEpisodes) {
+    if (__isBlank(totalEpisodes) || Number(totalEpisodes) < 0 || !Number.isInteger(Number(totalEpisodes))) {
+        __throwMessage('Invalid totalEpisodes value.');
+    }
+    const subject = await subjectsRep.selectOneById(id);
+    subject || __throwMessage('Subject not exists.');
+    const { bangumiId } = subject;
+    await subjectsRep.updateOne({ bangumiId, totalEpisodes }, ['total_episodes']);
+}

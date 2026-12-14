@@ -5,7 +5,8 @@ import {
     getExistsSeasons, getSubjectForEdit, getSubjectForEditView,
     handleSubjectView, searchSubjects, updateSubjectFin,
     updateSubjectHide, updateSubjectIsShort, updateSubjectNsfw, updateSubjectSeason,
-    updateSubjectSummaryMulti
+    updateSubjectSummaryMulti,
+    updateSubjectTotalEpisodes
 } from '#modules/anime/service/subject/subjectService.js';
 import { fetchAndCleanBangumiSubject, pullAnimeSubjects, pullCleanedBangumiSubject } from '#modules/anime/service/subject/subjectPullService.js';
 import { SUPPORTED_SUBJECT_API_PULL_UPDATE_COLUMN } from '#modules/anime/entity/subjectResultMap.js';
@@ -189,6 +190,19 @@ export default defineRoutes({
         callback: req => {
             const { id, summaryMulti } = req.body;
             return updateSubjectSummaryMulti(id, summaryMulti);
+        }
+    },
+
+    /**
+     * 更新番剧条目总剧集数
+     * 请求体参数：{ id: number, totalEpisodes: number }
+     */
+    '/update.totalEpisodes': {
+        method: POST,
+        preCheck: req => checkBodyKeysNotBlank(req, ['id', 'totalEpisodes']),
+        callback: req => {
+            const { id, totalEpisodes } = req.body;
+            return updateSubjectTotalEpisodes(id, totalEpisodes);
         }
     },
 
