@@ -13,7 +13,13 @@ import { getAria2Socket } from "#core/instance/aria2Socket.js";
  */
 async function addTask(url, options) {
     const gid = await getAria2Socket().addUri(url, options);
-    return getAria2Socket().getInfo(gid);
+    try {
+        const info = await getAria2Socket().getInfo(gid);
+        return info?.gid ? info : { gid, files: [] };
+    } catch (err) {
+        __log.warn(`[Aria2] addUri succeeded (gid=${gid}) but tellStatus failed, fallback with gid only. Cause: ${err?.msg || err?.message || err}`);
+        return { gid, files: [] };
+    }
 }
 
 /**

@@ -175,7 +175,22 @@ export async function resolveStorageUriWithCreate(uri = '', videoId, category, a
     if (MEDIA_MINIO_TYPE_MAIN.includes(parseInt(String(type)))) {
         await videosRep.updateMinioIdById(videoId, lastId, type);
     }
-    return resolveStorageUri(uri, videoId, minioLink, lastId, type);
+    try {
+        return await resolveStorageUri(uri, videoId, minioLink, lastId, type);
+    } catch (err) {
+        const errorMessage = sanitizeAlertSummary(err?.msg || err?.message || String(err));
+        __log.error(`[${videoId}] Resolve video ${typeDesc} minio[${lastId}] failed, fallback PREPARED -> FAILED. Cause: ${errorMessage}`, err);
+        const latest = await videoMinioRep.selectOneById(lastId).catch(() => null);
+        if (latest && latest.status === MEDIA_MINIO_STATUS.PREPARED) {
+            await transitionMinioStatus(lastId, MEDIA_MINIO_STATUS.FAILED, {
+                source: MINIO_STATUS_SOURCE.INGEST,
+                errorMessage
+            }).catch((transitionErr) => {
+                __log.error(`[${videoId}] Fallback minio[${lastId}] to FAILED failed:`, transitionErr?.message ?? transitionErr);
+            });
+        }
+        throw err;
+    }
 }
 
 /** 允许手动更新的 MinIO 状态 */

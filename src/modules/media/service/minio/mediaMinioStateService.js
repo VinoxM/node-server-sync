@@ -464,11 +464,20 @@ export async function resolveStorageUri(uri, videoId, minioLink, minioId, type) 
         } else {
             __log.info(`[${videoId}] Video's ${typeDesc} uri is a tiny remote link, upload uri to minio: ${uri} -> ${minioLink}.`);
             return async () => {
-                const complete = await uploadUrlToMinio(uri, minioLink, minioId);
+                const complete = await uploadUrlToMinio(uri, minioLink, minioId, { markFailedOnError: false });
                 if (!complete) {
                     __log.info(`[${videoId}] Video's ${typeDesc} upload to minio failed, add aria2 task for download: ${uri} -> ${minioLink}.`);
-                    await addTask(uri, minioId, type);
-                    await transitionMinioStatus(minioId, MEDIA_MINIO_STATUS.DOWNLOADING, { source: MINIO_STATUS_SOURCE.INGEST });
+                    try {
+                        await addTask(uri, minioId, type);
+                        await transitionMinioStatus(minioId, MEDIA_MINIO_STATUS.DOWNLOADING, { source: MINIO_STATUS_SOURCE.INGEST });
+                    } catch (err) {
+                        const errorMessage = sanitizeAlertSummary(err?.msg || err?.message || String(err));
+                        __log.error(`[${videoId}] Video's ${typeDesc} minio[${minioId}] fallback addTask failed. Cause: ${errorMessage}`, err);
+                        await transitionMinioStatus(minioId, MEDIA_MINIO_STATUS.FAILED, {
+                            source: MINIO_STATUS_SOURCE.INGEST,
+                            errorMessage: `Direct download failed and aria2 fallback failed: ${errorMessage}`
+                        });
+                    }
                 }
                 return complete;
             };
@@ -525,13 +534,28 @@ async function uploadFileToMinio(filePath, minioLink, lastId) {
  * @param {string} url - 远程 URL
  * @param {string} minioLink - MinIO 目标链接
  * @param {number} lastId - video_minio 主键 ID
+ * @param {{ markFailedOnError?: boolean }} [options={}] - 失败时是否直接置 FAILED（调用方准备降级 Aria2 时传 false）
  * @returns {Promise<boolean>}
  */
-async function uploadUrlToMinio(url, minioLink, lastId) {
-    const complete = await downloadUrlToMinio(url, minioLink, { timeoutMs: MINIO_RETRY_POLICY.remoteDownloadTimeoutMs });
-    const minioStatus = complete ? MEDIA_MINIO_STATUS.COMPLETE : MEDIA_MINIO_STATUS.FAILED;
-    await transitionMinioStatus(lastId, minioStatus, { source: MINIO_STATUS_SOURCE.INGEST });
-    complete && await tryBackfillObjectSize(lastId);
+async function uploadUrlToMinio(url, minioLink, lastId, options = {}) {
+    const { markFailedOnError = true } = options;
+    await transitionMinioStatus(lastId, MEDIA_MINIO_STATUS.UPLOADING, { source: MINIO_STATUS_SOURCE.INGEST });
+    let complete = false;
+    try {
+        complete = await downloadUrlToMinio(url, minioLink, { timeoutMs: MINIO_RETRY_POLICY.remoteDownloadTimeoutMs });
+    } catch (err) {
+        __log.error(`[${lastId}] Download url to minio threw unexpected error:`, err?.message ?? err);
+        complete = false;
+    }
+    if (complete) {
+        await transitionMinioStatus(lastId, MEDIA_MINIO_STATUS.COMPLETE, { source: MINIO_STATUS_SOURCE.INGEST });
+        await tryBackfillObjectSize(lastId);
+    } else if (markFailedOnError) {
+        await transitionMinioStatus(lastId, MEDIA_MINIO_STATUS.FAILED, {
+            source: MINIO_STATUS_SOURCE.INGEST,
+            errorMessage: 'Direct download url to MinIO failed.'
+        });
+    }
     return complete;
 }
 

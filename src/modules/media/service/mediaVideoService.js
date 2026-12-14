@@ -121,8 +121,8 @@ export async function createVideo(videoObj, executeAsync = true) {
     await videoTagMapRep.insertTags(videoId, tagIds);
 
     const tasks = [];
-    // resolve video cover
-    const coverTask = await resolveStorageUriWithCreate(videoObj.cover, videoId, category, author, uuid, MEDIA_VIDEO_MINIO_TYPE.COVER);
+    // resolve video cover（单源异常已在 resolveStorageUriWithCreate 内回退 FAILED 并排期重试，不阻断其余资源与状态刷新）
+    const coverTask = await safeResolveStorageUriWithCreate(videoObj.cover, videoId, category, author, uuid, MEDIA_VIDEO_MINIO_TYPE.COVER);
     coverTask !== null && tasks.push(coverTask);
     // resolve video sources
     const sourceTasks = await resolveMultiStorage(videoObj.source, videoId, category, author, MEDIA_VIDEO_MINIO_TYPE.SOURCE);
@@ -156,6 +156,15 @@ export async function createVideo(videoObj, executeAsync = true) {
     return { id: videoId };
 }
 
+async function safeResolveStorageUriWithCreate(uri, videoId, category, author, uuid, type, sort, title) {
+    try {
+        return await resolveStorageUriWithCreate(uri, videoId, category, author, uuid, type, sort, title);
+    } catch (err) {
+        __log.warn(`[${videoId}] Isolated failure while resolving media storage (type=${type}, uri=${uri}): ${err?.msg || err?.message || err}`);
+        return null;
+    }
+}
+
 async function resolveMultiStorage(sourceValue, videoId, category, author, type) {
     const tasks = [];
     const sources = [];
@@ -170,7 +179,7 @@ async function resolveMultiStorage(sourceValue, videoId, category, author, type)
             const isSourceStr = typeof source === 'string';
             const sourceUrl = isSourceStr ? source : source.url;
             const sourceTitle = isSourceStr ? null : source.title;
-            const sourceTask = await resolveStorageUriWithCreate(sourceUrl, videoId, category, author, generateUUID(), type, i, sourceTitle ?? undefined);
+            const sourceTask = await safeResolveStorageUriWithCreate(sourceUrl, videoId, category, author, generateUUID(), type, i, sourceTitle ?? undefined);
             sourceTask !== null && tasks.push(sourceTask);
         }
     }

@@ -48,10 +48,15 @@ export async function urlContentLengthLargeThanOneMB(url) {
             timeout: 2000,
             proxy: getAxiosProxy()
         });
-        const size = response.headers['content-length'];
-        if (!size) return true
+        const rawSize = response.headers['content-length'];
+        const sizeStr = Array.isArray(rawSize) ? rawSize[0] : rawSize;
+        if (sizeStr === undefined || sizeStr === null) return true;
+        const normalized = String(sizeStr).trim();
+        if (!/^\d+$/.test(normalized)) return true;
+        const bytes = BigInt(normalized);
         const ONE_MB = 1024n * 1024n;
-        return BigInt(size) > ONE_MB;
+        // Content-Length <= 0 通常是站点对 HEAD 的占位或异常响应，保守走 Aria2 下载
+        return bytes <= 0n || bytes > ONE_MB;
     } catch (error) {
         console.error('Fetch Size Failed:', error.message);
         return true;

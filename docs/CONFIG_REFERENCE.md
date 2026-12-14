@@ -192,6 +192,7 @@ BGE-M3 向量嵌入、Sakura 日中翻译与 Qwen 通用大模型下游服务地
 | `media.aria2Upload.concurrency` | `number` | `3` | 是 | 否 | Aria2 完成文件转存 MinIO 的最大并发数 |
 | `media.aria2Sync.enable` | `boolean` | `true` | 是 | 否 | 是否启用 Aria2 下载任务状态定时巡检 |
 | `media.aria2Sync.staleUploadingMinutes` | `number<min>` | `60` | 是 | 否 | 上传中状态卡死超时回收阈值（分钟） |
+| `media.aria2Sync.stalePreparedMinutes` | `number<min>` | `10` | 是 | 否 | 准备中状态（无在途下载任务）卡死超时回收阈值（分钟） |
 | `bilive.host` | `string` | `"fedora"` | 是 | 否 | Bilive 录播机服务主机地址 |
 | `bilive.port` | `number` | `20356` | 是 | 否 | Bilive 录播机端口 |
 | `bilive.auth.username` | `string` | — | 是 | 否 | Bilive 接口 Basic Auth 用户名 |

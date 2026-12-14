@@ -30,6 +30,7 @@ export { addTask, pauseOrResumeTask, getTaskInfoAndDownloadStatus };
 
 const DEFAULT_UPLOAD_CONCURRENCY = 3;
 const DEFAULT_STALE_UPLOADING_MINUTES = 60;
+const DEFAULT_STALE_PREPARED_MINUTES = 10;
 const START_FILE_PATH_BACKFILL_DELAY_MS = 2000;
 
 /** @type {Set<number>} 正在上传或排队等待上传的 video_minio ID 集合（防重复入队 & 保护僵尸检测不误判活跃大文件） */
@@ -63,6 +64,15 @@ function getUploadConcurrencyLimit() {
 function getStaleUploadingMinutes() {
     const raw = Number(__env.get('media.aria2Sync.staleUploadingMinutes', DEFAULT_STALE_UPLOADING_MINUTES));
     return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_STALE_UPLOADING_MINUTES;
+}
+
+/**
+ * 读取滞留 PREPARED 僵尸检测阈值（分钟，支持配置热更新）
+ * @returns {number}
+ */
+function getStalePreparedMinutes() {
+    const raw = Number(__env.get('media.aria2Sync.stalePreparedMinutes', DEFAULT_STALE_PREPARED_MINUTES));
+    return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_STALE_PREPARED_MINUTES;
 }
 
 /**
@@ -447,9 +457,9 @@ const ARIA2_IN_FLIGHT_STATUSES = [
 ];
 
 /**
- * 定时巡检 Media 模块进行中的 Aria2 任务与滞留 UPLOADING 记录（作为 WebSocket 实时事件的兜底双保险）
+ * 定时巡检 Media 模块进行中的 Aria2 任务、滞留 UPLOADING 与滞留 PREPARED 孤儿记录（作为 WebSocket 实时事件的兜底双保险）
  * @param {AbortSignal} [signal] - 协同中止信号
- * @returns {Promise<{ checkedTasks: number, backfilledTasks: number, completedTasks: number, failedTasks: number, recoveredStaleUploading: number }>}
+ * @returns {Promise<{ checkedTasks: number, backfilledTasks: number, completedTasks: number, failedTasks: number, recoveredStaleUploading: number, recoveredStalePrepared: number }>}
  */
 export async function syncMediaAria2Tasks(signal) {
     const summary = {
@@ -457,7 +467,8 @@ export async function syncMediaAria2Tasks(signal) {
         backfilledTasks: 0,
         completedTasks: 0,
         failedTasks: 0,
-        recoveredStaleUploading: 0
+        recoveredStaleUploading: 0,
+        recoveredStalePrepared: 0
     };
     if (signal?.aborted) return summary;
 
@@ -533,8 +544,41 @@ export async function syncMediaAria2Tasks(signal) {
         }
     }
 
-    if (summary.completedTasks > 0 || summary.failedTasks > 0 || summary.recoveredStaleUploading > 0 || summary.backfilledTasks > 0) {
-        __log.info(`[MediaAria2Sync] Reconcile done: checked=${summary.checkedTasks}, backfilled=${summary.backfilledTasks}, completed=${summary.completedTasks}, failed=${summary.failedTasks}, staleUploading=${summary.recoveredStaleUploading}.`);
+    // 3. 巡检长时间滞留 PREPARED 且无在途 aria2_task 的孤儿记录（防止运行期入库异常或队列中断造成永久卡死）
+    if (!signal?.aborted) {
+        const stalePreparedMinutes = getStalePreparedMinutes();
+        const beforePreparedTime = new Date(Date.now() - stalePreparedMinutes * 60 * 1000);
+        const { data: stalePrepared } = await videoMinioRep.selectStaleByStatuses([MEDIA_MINIO_STATUS.PREPARED], beforePreparedTime);
+        if (__isNotEmptyArray(stalePrepared)) {
+            const { data: relatedTasks } = await aria2TaskRep.selectByMinioIds(stalePrepared.map(item => item.id));
+            const minioIdsWithInFlightTask = new Set((relatedTasks ?? [])
+                .filter(task => ARIA2_IN_FLIGHT_STATUSES.includes(task.status))
+                .map(task => task.minioId));
+            for (const item of stalePrepared) {
+                if (signal?.aborted) break;
+                if (activeUploadingMinioIds.has(item.id)) continue;
+                if (minioIdsWithInFlightTask.has(item.id)) continue;
+                if (isFileProtocolUri(item.originUri)) continue;
+                const errMsg = `MinIO ingest stale (stuck in PREPARED for over ${stalePreparedMinutes} minutes without active download task).`;
+                __log.warn(`[MediaAria2Sync] Minio[${item.id}] ${errMsg}`);
+                await transitionMinioStatus(item.id, MEDIA_MINIO_STATUS.FAILED, {
+                    source: MINIO_STATUS_SOURCE.RECOVERY,
+                    errorMessage: errMsg
+                });
+                await updateVideoStatusByVideoMinioStatus(item.videoId);
+                summary.recoveredStalePrepared++;
+            }
+        }
+    }
+
+    if (
+        summary.completedTasks > 0
+        || summary.failedTasks > 0
+        || summary.recoveredStaleUploading > 0
+        || summary.recoveredStalePrepared > 0
+        || summary.backfilledTasks > 0
+    ) {
+        __log.info(`[MediaAria2Sync] Reconcile done: checked=${summary.checkedTasks}, backfilled=${summary.backfilledTasks}, completed=${summary.completedTasks}, failed=${summary.failedTasks}, staleUploading=${summary.recoveredStaleUploading}, stalePrepared=${summary.recoveredStalePrepared}.`);
     }
     return summary;
 }

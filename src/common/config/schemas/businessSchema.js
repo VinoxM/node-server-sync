@@ -218,6 +218,12 @@ export default defineConfigSection({
             description: '上传中状态卡死超时回收阈值（分钟）',
             hotReload: true
         },
+        'media.aria2Sync.stalePreparedMinutes': {
+            schema: z.number().int().positive().default(10),
+            typeLabel: 'number<min>',
+            description: '准备中状态（无在途下载任务）卡死超时回收阈值（分钟）',
+            hotReload: true
+        },
         'bilive.host': {
             schema: z.string().min(1).default('fedora'),
             typeLabel: 'string',
