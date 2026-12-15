@@ -1,13 +1,8 @@
-FROM gitea.vinoxm.top/library/node:26.12.1-puppeter
-
-ENV http_proxy=http://192.168.31.100:7890 \
-    https_proxy=http://192.168.31.100:7890
+FROM gitea.vinoxm.top/library/node:26.12.1-chromium
 
 WORKDIR /app
 
-COPY package*.json ./
+COPY package.json package-lock.json ./
 
-RUN npm install
-
-ENV http_proxy="" \
-    https_proxy=""
+RUN npm ci --omit=dev --no-audit --no-fund --registry=https://registry.npmmirror.com \
+    && npm cache clean --force
