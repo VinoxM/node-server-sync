@@ -364,6 +364,12 @@ export default defineConfigSection({
             description: 'Puppeteer 爬虫浏览器是否无头运行',
             hotReload: true
         },
+        'crawl.browser.executablePath': {
+            schema: z.string().optional(),
+            typeLabel: 'string',
+            description: 'Chromium 可执行文件路径（缺省自动读取环境变量或按运行环境探测）',
+            hotReload: true
+        },
         'crawl.browser.idleTimeout': {
             schema: z.number().int().positive().default(300000),
             typeLabel: 'number<ms>',

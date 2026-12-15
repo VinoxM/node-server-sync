@@ -200,9 +200,11 @@ async function beforeDestroy() {
  * 尝试启动应用程序主入口封装函数（负责全局初始化、异常捕获与安全退出）
  * @param {string} rootPath - 应用程序根目录绝对路径
  * @param {() => Promise<void>|void} callback - 应用程序业务启动回调
+ * @param {{ exitOnComplete?: boolean }} [options={}] - 启动运行选项（`exitOnComplete` 为 true 时在回调结束后自动优雅停机退出）
  * @returns {Promise<void>}
  */
-export async function tryStartApplication(rootPath, callback) {
+export async function tryStartApplication(rootPath, callback, options = {}) {
+    const { exitOnComplete = false } = options;
     await setupGlobal(rootPath);
 
     let isShuttingDown = false;
@@ -221,8 +223,23 @@ export async function tryStartApplication(rootPath, callback) {
     } catch (ex) {
         __log.print(ex);
         await beforeDestroy();
+        process.exit(exitOnComplete ? 1 : 0);
+    }
+
+    if (exitOnComplete) {
+        await beforeDestroy();
         process.exit(0);
     }
+}
+
+/**
+ * 以一次性脚本模式启动应用上下文（执行完 callback 后自动触发优雅停机钩子、刷新日志并退出进程）
+ * @param {string} rootPath - 应用程序根目录绝对路径
+ * @param {() => Promise<void>|void} callback - 一次性任务回调
+ * @returns {Promise<void>}
+ */
+export async function runOnceApplication(rootPath, callback) {
+    return tryStartApplication(rootPath, callback, { exitOnComplete: true });
 }
 
 /**

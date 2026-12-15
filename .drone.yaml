@@ -11,6 +11,8 @@ steps:
       registry: gitea.vinoxm.top
       repo: gitea.vinoxm.top/vinoxm/node-server
       insecure: true
+      # 限制 DinD docker0 网桥 MTU，避免 k3s Flannel VXLAN (MTU 1450) 下容器内网络大包丢弃
+      mtu: 1400
       username:
         from_secret: GITEA_USERNAME
       password:

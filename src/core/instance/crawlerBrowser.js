@@ -1,4 +1,7 @@
-import puppeteer from 'puppeteer';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import puppeteer from 'puppeteer-core';
 
 /** 浏览器空闲回收超时默认值 (毫秒)：超过该时间未发起请求则自动关闭浏览器释放资源 */
 const DEFAULT_IDLE_TIMEOUT = 5 * 60 * 1000;
@@ -21,6 +24,7 @@ const BASE_LAUNCH_ARGS = ['--no-sandbox', '--disable-setuid-sandbox', '--disable
  * crawl:
  *   browser:
  *     headless: true                 # 是否无头模式 (默认 true，等价新版无头)
+ *     executablePath: /usr/bin/chromium # 可选，浏览器可执行文件路径（缺省自动读取 PUPPETEER_EXECUTABLE_PATH 或按环境探测）
  *     idleTimeout: 300000            # 空闲回收毫秒数，<= 0 表示不自动回收
  *     proxy: http://host:port        # 代理地址，支持字符串或 { protocol, host, port }，传 false 关闭
  *     args: []                      # 追加的浏览器启动参数
@@ -30,10 +34,10 @@ class CrawlerBrowser {
     /** @type {CrawlerBrowser} 单例实例 */
     static instance = new CrawlerBrowser();
 
-    /** @type {import('puppeteer').Browser|null} 当前持有的浏览器实例 */
+    /** @type {import('puppeteer-core').Browser|null} 当前持有的浏览器实例 */
     #browser = null;
 
-    /** @type {Promise<import('puppeteer').Browser>|null} 启动中的浏览器 Promise (避免并发重复启动) */
+    /** @type {Promise<import('puppeteer-core').Browser>|null} 启动中的浏览器 Promise (避免并发重复启动) */
     #launching = null;
 
     /** @type {NodeJS.Timeout|null} 空闲回收定时器 */
@@ -84,8 +88,44 @@ class CrawlerBrowser {
     }
 
     /**
+     * 解析浏览器可执行文件路径
+     * 优先级：crawl.browser.executablePath > 环境变量 PUPPETEER_EXECUTABLE_PATH >
+     * 生产环境默认 /usr/bin/chromium > 开发环境自动探测本机或缓存的 Chrome/Chromium
+     * @param {object} config - 浏览器配置项
+     * @returns {string|null}
+     */
+    #resolveExecutablePath(config) {
+        if (config.executablePath) return config.executablePath;
+        if (process.env.PUPPETEER_EXECUTABLE_PATH) return process.env.PUPPETEER_EXECUTABLE_PATH;
+        if (!__env.isDev()) return '/usr/bin/chromium';
+
+        const candidates = [
+            '/usr/bin/chromium',
+            '/usr/bin/chromium-browser',
+            '/usr/bin/google-chrome',
+            '/usr/bin/google-chrome-stable',
+        ];
+        for (const candidate of candidates) {
+            if (fs.existsSync(candidate)) return candidate;
+        }
+
+        // 兼容本地开发环境 ~/.cache/puppeteer 中已缓存的 Chrome 二进制
+        const cacheRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome');
+        if (fs.existsSync(cacheRoot)) {
+            try {
+                const versions = fs.readdirSync(cacheRoot).sort().reverse();
+                for (const ver of versions) {
+                    const chromeBin = path.join(cacheRoot, ver, 'chrome-linux64', 'chrome');
+                    if (fs.existsSync(chromeBin)) return chromeBin;
+                }
+            } catch { /* ignore */ }
+        }
+        return null;
+    }
+
+    /**
      * 启动一个新的 Puppeteer 浏览器实例 (惰性调用)
-     * @returns {Promise<import('puppeteer').Browser>}
+     * @returns {Promise<import('puppeteer-core').Browser>}
      */
     async #launch() {
         const config = this.#getConfig();
@@ -93,8 +133,11 @@ class CrawlerBrowser {
             headless: config.headless ?? true,
             args: this.#resolveLaunchArgs(config),
         };
-        if (!__env.isDev()) {
-            options.executablePath = '/usr/bin/chromium';
+        const executablePath = this.#resolveExecutablePath(config);
+        if (executablePath) {
+            options.executablePath = executablePath;
+        } else {
+            options.channel = 'chrome';
         }
         const browser = await puppeteer.launch(options);
         browser.on('disconnected', () => {
@@ -107,7 +150,7 @@ class CrawlerBrowser {
 
     /**
      * 获取可用浏览器实例，必要时惰性启动，并重置空闲回收计时
-     * @returns {Promise<import('puppeteer').Browser>}
+     * @returns {Promise<import('puppeteer-core').Browser>}
      */
     async #acquire() {
         this.#resetIdleTimer();
@@ -182,7 +225,7 @@ class CrawlerBrowser {
 
     /**
      * 获取底层浏览器实例 (未启动或已断开时返回 null)
-     * @returns {import('puppeteer').Browser|null}
+     * @returns {import('puppeteer-core').Browser|null}
      */
     getBrowser() {
         return this.#browser?.connected ? this.#browser : null;
