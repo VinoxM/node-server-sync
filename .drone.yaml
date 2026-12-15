@@ -13,6 +13,8 @@ steps:
       registry: gitea.vinoxm.top
       repo: gitea.vinoxm.top/vinoxm/node-server-base
       insecure: true
+      # 限制 DinD docker0 网桥 MTU，避免 k3s Flannel VXLAN (MTU 1450) 下容器内 HTTPS TLS 握手大包丢弃导致 ECONNRESET
+      mtu: 1400
       dockerfile: Dockerfile.base
       username:
         from_secret: GITEA_USERNAME
