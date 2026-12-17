@@ -78,13 +78,43 @@ export function getInfo(skipInside = false, skipDance = false, current = false) 
 }
 
 export async function getDownload() {
+    function getQualityScore(href = "") {
+        const text = href.toLowerCase();
+        const resMatch = text.match(/(?:^|[^0-9])(4320|2160|1440|1080|720|540|480|360)p?(?:[^0-9]|$)/);
+        if (resMatch) {
+            return Number(resMatch[1]);
+        }
+        if (/(?:^|[^a-z0-9])(8k|uhd)(?:[^a-z0-9]|$)/.test(text)) return 4320;
+        if (/(?:^|[^a-z0-9])(4k|2k)(?:[^a-z0-9]|$)/.test(text)) return 2160;
+        if (/(?:^|[^a-z0-9])(fhd|fullhd|1080)(?:[^a-z0-9]|$)/.test(text)) return 1080;
+        if (/(?:^|[^a-z0-9])(hd|720)(?:[^a-z0-9]|$)/.test(text)) return 720;
+        if (/(?:^|[^a-z0-9])(sd|480)(?:[^a-z0-9]|$)/.test(text)) return 480;
+        return 0;
+    }
+    function pickHighestQualityLink(table) {
+        const links = Array.from(table.querySelectorAll("a.exoclick-popunder"));
+        if (links.length === 0) return null;
+        let bestLink = null;
+        let bestScore = -1;
+        for (const link of links) {
+            const score = getQualityScore(link.href || link.getAttribute("data-url") || '');
+            if (score > bestScore) {
+                bestScore = score;
+                bestLink = link;
+            }
+        }
+        return bestScore > 0 ? bestLink : links[0];
+    }
     let result = null
-    const elem = document.querySelector('.exoclick-popunder')
-    if (elem) {
+    const title = document.querySelector("h3")?.textContent || '';
+    const firstLinksPerTable = Array.from(document.querySelectorAll("table.download-table"))
+        .map(pickHighestQualityLink)
+        .filter(Boolean);
+    if (firstLinksPerTable.length > 0) {
         const img = document.querySelector("img.download-image")
         result = {
-            title: elem.download ?? '',
-            href: elem.href || elem.getAttribute("data-url") || '',
+            title: title || firstLinksPerTable[0].download || '',
+            href: firstLinksPerTable.map(elem => ({ url: elem.href || elem.getAttribute("data-url") || '', title: elem.download || '' })).filter(Boolean),
             cover: img.src ?? ''
         }
     }

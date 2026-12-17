@@ -53,8 +53,9 @@ export async function flushHanime1() {
             if (!canAdd) continue;
             const downloadUrl = href.replaceAll(/watch/g, 'download')
             const download = await crawlerBrowser.openURL(downloadUrl, getDownload);
-            if (!download) continue;
-            const { title, cover, href: downloadHref } = download;
+            if (!download || !download.href) continue;
+            const { title, cover } = download;
+            const downloadHref = Array.isArray(download.href) ? download.href : [{ url: download.href, title: download.title }];
             const tags = await crawlerBrowser.openURL(href, getTags);
             const pushObj = {
                 uniqueId: id,
@@ -63,7 +64,7 @@ export async function flushHanime1() {
                 author,
                 uploadTime: new Date(),
                 tags,
-                source: downloadHref,
+                source: downloadHref.map(({ url, title }) => ({ url, title: title?.replace(`[${author}]`, "").trim() || '' })),
                 cover,
                 playlistTitle: playlist
             }
@@ -121,33 +122,33 @@ async function tryCreateVideo(video) {
  * @returns {string} 完整的安全 URL
  */
 function buildFullUrl(baseURL, dynamicPath = '', queryConfig = null) {
-  try {
-    // 1. 利用 new URL 的特性，自动合并 baseURL 和 dynamicPath
-    // 即使 dynamicPath 包含或不包含斜杠，或者自带了 query，它都能正确处理
-    const url = new URL(dynamicPath, baseURL);
+    try {
+        // 1. 利用 new URL 的特性，自动合并 baseURL 和 dynamicPath
+        // 即使 dynamicPath 包含或不包含斜杠，或者自带了 query，它都能正确处理
+        const url = new URL(dynamicPath, baseURL);
 
-    // 2. 处理额外的动态 Query 参数
-    if (queryConfig) {
-      if (typeof queryConfig === 'string') {
-        // 如果配成的是字符串形式（如 "foo=bar&baz=1" 或 "?foo=bar"）
-        const cleanQuery = queryConfig.startsWith('?') ? queryConfig.slice(1) : queryConfig;
-        const additionalParams = new URLSearchParams(cleanQuery);
-        for (const [key, value] of additionalParams) {
-          url.searchParams.append(key, value);
+        // 2. 处理额外的动态 Query 参数
+        if (queryConfig) {
+            if (typeof queryConfig === 'string') {
+                // 如果配成的是字符串形式（如 "foo=bar&baz=1" 或 "?foo=bar"）
+                const cleanQuery = queryConfig.startsWith('?') ? queryConfig.slice(1) : queryConfig;
+                const additionalParams = new URLSearchParams(cleanQuery);
+                for (const [key, value] of additionalParams) {
+                    url.searchParams.append(key, value);
+                }
+            } else if (typeof queryConfig === 'object' && queryConfig !== null) {
+                // 如果配成的是对象形式
+                for (const [key, value] of Object.entries(queryConfig)) {
+                    // 过滤掉 undefined 或 null 的无效配置
+                    if (value !== undefined && value !== null) {
+                        url.searchParams.append(key, value);
+                    }
+                }
+            }
         }
-      } else if (typeof queryConfig === 'object' && queryConfig !== null) {
-        // 如果配成的是对象形式
-        for (const [key, value] of Object.entries(queryConfig)) {
-          // 过滤掉 undefined 或 null 的无效配置
-          if (value !== undefined && value !== null) {
-            url.searchParams.append(key, value);
-          }
-        }
-      }
+
+        return url.toString();
+    } catch {
+        return null;
     }
-
-    return url.toString();
-  } catch {
-    return null;
-  }
 }
