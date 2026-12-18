@@ -22,7 +22,7 @@ const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 /** @type {GetterContextSubscribe<{ url: string, savePath: string, timeout: number }>} 动态订阅 qBittorrent 配置 */
 const qbitOption = new GetterContextSubscribe("QBit Option", () => {
     const qbitRpc = __env.get('qbit.rpc', {});
-    const host = qbitRpc?.host ?? '192.168.31.120';
+    const host = qbitRpc?.host ?? 'storage.vinoxm.lan';
     const port = qbitRpc?.port ?? '9801';
     const savePath = qbitRpc?.savePath ?? '/mnt/media/Downloads';
     const timeout = Number(qbitRpc?.timeout) > 0 ? Number(qbitRpc.timeout) : DEFAULT_QBIT_TIMEOUT_MS;
@@ -34,7 +34,7 @@ const qbitOption = new GetterContextSubscribe("QBit Option", () => {
 });
 
 /** 获取当前 qBittorrent WebUI API 地址 */
-const getQBitUrl = () => qbitOption?.getValue()?.url ?? 'http://192.168.31.120:9801';
+const getQBitUrl = () => qbitOption?.getValue()?.url ?? 'http://storage.vinoxm.lan:9801';
 
 /** 获取当前 qBittorrent 默认下载保存根路径 */
 const getQBitDownloadPath = () => qbitOption?.getValue()?.savePath ?? '/mnt/media/Downloads';

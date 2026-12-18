@@ -1,6 +1,6 @@
 import apiMethod from '#constants/apiMethodConst.js';
 
-const ARP_SCAN_HOST = 'http://192.168.31.90:28088';
+const ARP_SCAN_HOST = 'http://pve.vinoxm.lan:28088';
 const ARP_SCAN_DEFAULT_HEADERS = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${btoa('mAou5820.arp-scan')}` };
 
 const ARP_SCAN_API = {
