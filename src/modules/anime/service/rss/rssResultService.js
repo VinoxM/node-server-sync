@@ -1,6 +1,7 @@
 import { saveTrackers, multiExpandTorrentTracker, expandTorrentTracker, getTrackersMapping } from "#modules/anime/service/rss/rssTrackerService.js";
 import { GetterContextSubscribe } from '#core/context/subscribe.js';
 import rssResultRep from "#modules/anime/repository/rss/rssResultRep.js";
+import rssTaskRep from "#modules/anime/repository/rss/rssTaskRep.js";
 import { EPISODE_FAILED_AI_STATUS } from "#modules/anime/constants/rssTaskStatusConst.js";
 import { detectEpisodePadWidth, extractRssResultEpisodeWithQwen } from "#modules/agent/service/qwenAgentService.js";
 
@@ -42,17 +43,31 @@ export async function addManyResult(resultArr) {
 }
 
 /**
- * 根据订阅 ID 查询所有抓取条目（拼接完整 Magnet 链接）
+ * 根据订阅 ID 查询所有抓取条目（拼接完整 Magnet 链接，并关联已有下载任务状态）
  * @param {number|string} subsId - 订阅 ID
  * @returns {Promise<Array<any>>}
  */
 export async function getResultsBySubsId(subsId) {
-    const trackers = await getTrackersMapping();
-    const { data } = await rssResultRep.selectRssResultsByPid(subsId);
+    const [trackers, { data }, taskRes] = await Promise.all([
+        getTrackersMapping(),
+        rssResultRep.selectRssResultsByPid(subsId),
+        rssTaskRep.selectBySubsId(subsId)
+    ]);
+    const taskByResultId = new Map();
+    for (const task of taskRes?.data || []) {
+        if (task?.rssResultId !== undefined && task?.rssResultId !== null) {
+            taskByResultId.set(task.rssResultId, task);
+        }
+    }
     return data.map(item => {
         const torrent = [item.torrent, (item.tracker ?? '').split(',').map(t => t in trackers ? trackers[t] : '').join('&tr=')].join('&tr=');
         const { tracker, ...result } = item;
         result.torrent = 'magnet:?xt=urn:btih:' + torrent;
+        const task = taskByResultId.get(item.id);
+        if (task) {
+            result.taskId = task.id;
+            result.taskStatus = task.status;
+        }
         return result;
     });
 }

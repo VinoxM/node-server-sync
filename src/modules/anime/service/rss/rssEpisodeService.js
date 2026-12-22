@@ -440,7 +440,9 @@ export async function retryFailedEpisode(failedEpisodeId) {
             await tryAutoCompleteParentTask(rssTaskId);
         } catch (err) {
             const reason = err instanceof EpisodeProcessError ? err.reason : EPISODE_FAILED_REASON.UNKNOWN;
-            const errorMessage = err?.message ?? String(err);
+            const errorMessage = (typeof err?.msg === 'string' && err.msg.trim())
+                ? err.msg.trim()
+                : (typeof err?.message === 'string' && err.message.trim() ? err.message.trim() : String(err));
             const episode = err instanceof EpisodeProcessError ? err.episode : failed.episode;
             const minioLink = err instanceof EpisodeProcessError ? err.minioLink : failed.minioLink;
             const fileName = (err instanceof EpisodeProcessError && err.fileName) ? err.fileName : currentFileName;

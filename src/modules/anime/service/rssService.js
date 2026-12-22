@@ -8,15 +8,17 @@ import { getAnimeProgress } from '#modules/anime/service/animeProgressService.js
 import rssTaskRep from '../repository/rss/rssTaskRep.js';
 
 /**
- * 获取 RSS 异常处理卡片概览数量（解析失败剧集数与字幕失败数）
- * @returns {Promise<{ episodeFailedCount: number, subtitleFailedCount: number }>}
+ * 获取 RSS 异常处理卡片概览数量（解析失败剧集数、字幕失败数与任务失败数）
+ * @returns {Promise<{ episodeFailedCount: number, subtitleFailedCount: number, taskFailedCount: number }>}
  */
 export async function getRssCardFailedViews() {
     const episodeFailedCount = await rssEpisodeRep.selectFailedCount();
     const subtitleFailedCount = await rssSubtitleRep.selectFailedCount();
+    const taskFailedCount = await rssTaskRep.selectFailedCount();
     return {
         episodeFailedCount,
-        subtitleFailedCount
+        subtitleFailedCount,
+        taskFailedCount
     };
 }
 

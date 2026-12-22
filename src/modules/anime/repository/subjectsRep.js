@@ -1,6 +1,6 @@
 import { isCurSeason } from "#utils/dateUtil.js";
 import { RSS_SUBTITLE_STATUS } from "#modules/anime/constants/rssSubtitleStatusConst.js";
-import { UNRESOLVED_FAILED_EPISODE_STATUS } from "#modules/anime/constants/rssTaskStatusConst.js";
+import { FAILED_TASK_STATUS, UNRESOLVED_FAILED_EPISODE_STATUS } from "#modules/anime/constants/rssTaskStatusConst.js";
 import { SUBJECT_HIDE_VALUE, SUBJECT_NSFW_VALUE, SUBJECT_PLATFORM_SEARCH_MAPPING, SUBSCRIBE_FIN_VALUE, SUBSCRIBE_GOON_VALUE, SUBSCRIBE_RESULT_HIDE_VALUE } from "#modules/anime/constants/subjectConstant.js";
 import { SUBJECT_RESULT_MAP } from "../entity/subjectResultMap.js";
 
@@ -423,6 +423,7 @@ export default {
             + `rs.id AS subsId, rs.fin, rs.start_time, `
             + 'MAX(rr.pub_date) lastPub, MAX(rr.episode) latestEp, COUNT(DISTINCT rr.episode) count, '
             + `COUNT(DISTINCT rtt.id) AS taskCount, `
+            + `COUNT(DISTINCT CASE WHEN rtt.status IN (${ FAILED_TASK_STATUS.map(s => `'${ s }'`).join(',') }) THEN rtt.id END) AS failedTask, `
             + `COUNT(DISTINCT e.id) AS episodeCount, `
             + 'COUNT(DISTINCT ef.id) AS failedEpisode, '
             + 'COUNT(DISTINCT es.id) AS failedSubtitle '
@@ -457,6 +458,7 @@ export default {
             + `rs.id AS subsId, rs.fin, rs.start_time, `
             + 'MAX(rr.pub_date) lastPub, MAX(rr.episode) latestEp, COUNT(DISTINCT rr.episode) count, '
             + `COUNT(DISTINCT rtt.id) AS taskCount, `
+            + `COUNT(DISTINCT CASE WHEN rtt.status IN (${ FAILED_TASK_STATUS.map(s => `'${ s }'`).join(',') }) THEN rtt.id END) AS failedTask, `
             + `COUNT(DISTINCT e.id) AS episodeCount, `
             + 'COUNT(DISTINCT ef.id) AS failedEpisode, '
             + 'COUNT(DISTINCT es.id) AS failedSubtitle '

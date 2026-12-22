@@ -114,19 +114,79 @@ export function extractInfoHash(torrent) {
 }
 
 /**
- * 向 qBittorrent 发送 POST 请求 (基于 multipart/form-data)
+ * 判断异常是否属于 qBittorrent HTTP 请求超时错误
+ * @param {any} err
+ * @returns {boolean}
+ */
+export function isQbitTimeoutError(err) {
+    if (!err || typeof err !== 'object') return false;
+    const code = typeof err.code === 'string' ? err.code.toUpperCase() : '';
+    if (code === 'ECONNABORTED' || code === 'ETIMEDOUT') return true;
+    return typeof err.message === 'string' && /timeout/i.test(err.message);
+}
+
+/**
+ * 格式化 qBittorrent 异常响应摘要（单行截断，避免冗余内容入库）
+ * @param {any} response
+ * @param {number} [maxLen=120]
+ * @returns {string}
+ */
+function formatQbitResponseSummary(response, maxLen = 120) {
+    if (response === undefined || response === null) return 'empty';
+    let raw = '';
+    if (typeof response === 'string') {
+        raw = response;
+    } else {
+        try {
+            raw = JSON.stringify(response);
+        } catch {
+            raw = String(response);
+        }
+    }
+    const clean = raw.replace(/\s+/g, ' ').trim();
+    if (!clean) return 'empty';
+    return clean.length > maxLen ? `${clean.slice(0, maxLen - 3)}...` : clean;
+}
+
+/**
+ * 向 qBittorrent 发送 POST 请求
+ * - `/api/v2/torrents/add` 使用 multipart/form-data 并显式附带 Content-Length，避免 chunked 编码在代理/网关挂起
+ * - 其余控制接口使用 application/x-www-form-urlencoded，轻量且自带准确长度
  * @param {string} urlPath - API 路径
  * @param {Record<string, any>} data - 请求表单参数
+ * @param {{ multipart?: boolean }} [options]
  * @returns {Promise<any>}
  */
-async function postQbitApi(urlPath, data) {
-    const form = new FormData();
-    Object.keys(data).forEach(k => form.append(k, data[k]));
-    const addResponse = await axios.post(`${getQBitUrl()}${urlPath}`, form, {
+async function postQbitApi(urlPath, data, { multipart = false } = {}) {
+    if (multipart) {
+        const form = new FormData();
+        Object.keys(data).forEach(k => form.append(k, data[k]));
+        const headers = { ...form.getHeaders() };
+        try {
+            headers['Content-Length'] = form.getLengthSync();
+        } catch {
+            // 非同步可读流场景忽略，由传输层兜底
+        }
+        const addResponse = await axios.post(`${getQBitUrl()}${urlPath}`, form, {
+            headers,
+            timeout: getQBitTimeout(),
+            proxy: false
+        });
+        return addResponse.data;
+    }
+
+    const params = new URLSearchParams();
+    Object.keys(data).forEach(k => {
+        if (data[k] !== undefined && data[k] !== null) {
+            params.append(k, String(data[k]));
+        }
+    });
+    const addResponse = await axios.post(`${getQBitUrl()}${urlPath}`, params.toString(), {
         headers: {
-            ...form.getHeaders()
+            'Content-Type': 'application/x-www-form-urlencoded'
         },
-        timeout: getQBitTimeout()
+        timeout: getQBitTimeout(),
+        proxy: false
     });
     return addResponse.data;
 }
@@ -140,7 +200,8 @@ async function postQbitApi(urlPath, data) {
 async function getQbitApi(urlPath, params) {
     const addResponse = await axios.get(`${getQBitUrl()}${urlPath}`, {
         params,
-        timeout: getQBitTimeout()
+        timeout: getQBitTimeout(),
+        proxy: false
     });
     return addResponse.data;
 }
@@ -165,13 +226,14 @@ export async function addTorrent(torrent, savePath = 'Anime', category = 'Anime'
         isPaused: 'false',
         tags: tag,
         category
-    });
+    }, { multipart: true });
     if (addResponse === 'Ok.') {
         __log.info(`[QBit] Torrent task added. Hash: ${hash ?? 'unknown'}, Category: ${category}, Tag: ${tag}`);
         return { hash, tag, category };
     } else {
-        __log.error('[QBit] Add torrent task failed.', addResponse);
-        __throwMessage('add qbitorrent task failed.');
+        const responseSummary = formatQbitResponseSummary(addResponse);
+        __log.error(`[QBit] Add torrent task failed (response: ${responseSummary}).`, addResponse);
+        __throwMessage(`add qbitorrent task failed (response: ${responseSummary}).`);
     }
 }
 

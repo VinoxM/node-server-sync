@@ -111,8 +111,8 @@ export const NOTIFICATION_EVENT_META = Object.freeze([
     Object.freeze({
         event: NOTIFICATION_EVENT.ANIME_RSS_TASK,
         label: '番剧 RSS 任务',
-        description: '番剧种子下载添加、完成、部分/全部解析失败、解析超时及 MinIO/字幕上传失败',
-        actions: Object.freeze(['added', 'completed', 'partially-complete', 'resolve-failed', 'resolve-stale', 'minio-upload-failed', 'subtitle-upload-failed'])
+        description: '番剧种子下载添加、添加失败、完成、部分/全部解析失败、解析超时及 MinIO/字幕上传失败',
+        actions: Object.freeze(['added', 'add-failed', 'completed', 'partially-complete', 'resolve-failed', 'resolve-stale', 'minio-upload-failed', 'subtitle-upload-failed'])
     }),
     Object.freeze({
         event: NOTIFICATION_EVENT.ANIME_RSS_SUBSCRIBE,

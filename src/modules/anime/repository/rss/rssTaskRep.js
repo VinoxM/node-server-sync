@@ -1,4 +1,5 @@
 import { LRUCache } from "#core/infra/extendMap.js";
+import { FAILED_TASK_STATUS } from "#modules/anime/constants/rssTaskStatusConst.js";
 
 const dbName = 'anime';
 
@@ -93,6 +94,26 @@ export default {
     selectExistsByResultId: async (rssResultId) => {
         const sql = 'SELECT COUNT(id) count FROM rss_torrent_task WHERE rss_result_id=?';
         return __sqliteDB.selectOne(sql, [rssResultId], null, dbName).then(data => (data?.count ?? 0) > 0);
+    },
+
+    /**
+     * 根据抓取结果 ID 查询已关联的完整任务记录（供重复添加识别与 FAILED 原地重试）
+     * @param {number} rssResultId - 抓取结果 ID
+     * @returns {Promise<{ id: number, rssSubsId: number, rssResultId: number, uuid: string|null, hash: string|null, status: string, errorMessage: string|null, createTime: any, updateTime: any }|null>}
+     */
+    selectByResultId: (rssResultId) => {
+        const sql = BASE_TASK_SELECT + 'WHERE rss_result_id = ? LIMIT 1';
+        return __sqliteDB.selectOne(sql, [rssResultId], null, dbName);
+    },
+
+    /**
+     * 统计全局失败/解析失败的下载任务数量（用于管理端外层异常角标与概览卡片）
+     * @returns {Promise<number>}
+     */
+    selectFailedCount: async () => {
+        const placeholders = FAILED_TASK_STATUS.map(() => '?').join(', ');
+        const sql = `SELECT COUNT(*) AS count FROM rss_torrent_task WHERE status IN (${placeholders})`;
+        return __sqliteDB.selectOne(sql, FAILED_TASK_STATUS, null, dbName).then(data => data?.count ?? 0);
     },
 
     /**
@@ -232,6 +253,28 @@ export default {
         const sql = 'UPDATE rss_torrent_task SET status = ?, error_message = ?, update_time = ? WHERE torrent_uuid = ?';
         const result = await __sqliteDB.update(sql, [status, errorMessage, new Date(), uuid], null, dbName);
         invalidateTaskCacheByUUID(uuid);
+        return result;
+    },
+
+    /**
+     * 重试任务时原子更新任务状态、Hash、UUID 与错误信息（支持可选状态白名单 CAS 保护）
+     * @param {number} id - 任务 ID
+     * @param {{ hash?: string|null, uuid?: string|null, status: string, errorMessage?: string|null, expectedStatuses?: string[] }} payload
+     * @returns {Promise<ExecResult>}
+     */
+    updateTaskOnRetry: async (id, { hash = null, uuid = null, status, errorMessage = null, expectedStatuses = null }) => {
+        const normalizedHash = typeof hash === 'string' && hash.trim() ? hash.trim().toLowerCase() : null;
+        const params = [normalizedHash, uuid ?? null, status, errorMessage ?? null, new Date(), id];
+        let sql = 'UPDATE rss_torrent_task SET torrent_hash = ?, torrent_uuid = ?, status = ?, error_message = ?, update_time = ? WHERE id = ?';
+        if (Array.isArray(expectedStatuses) && expectedStatuses.length > 0) {
+            sql += ` AND status IN (${expectedStatuses.map(() => '?').join(', ')})`;
+            params.push(...expectedStatuses);
+        }
+        const result = await __sqliteDB.update(sql, params, null, dbName);
+        if (result.rows > 0) {
+            invalidateTaskCacheById(id);
+            if (normalizedHash) invalidateTaskCacheByHash(normalizedHash);
+        }
         return result;
     },
 

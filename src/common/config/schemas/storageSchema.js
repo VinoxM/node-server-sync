@@ -173,6 +173,12 @@ export default defineConfigSection({
             typeLabel: 'string',
             description: 'qBittorrent 默认保存路径',
             hotReload: true
+        },
+        'qbit.rpc.timeout': {
+            schema: z.number().int().positive().default(10000),
+            typeLabel: 'number<ms>',
+            description: 'qBittorrent WebUI RPC 请求超时时间（毫秒）',
+            hotReload: true
         }
     }
 });

@@ -5,7 +5,8 @@ import {
     completeTask, deleteTask,
     pauseTask, queryTaskTorrentInfo,
     resumeTask, addRssTaskFromWebhook,
-    deleteTaskBatch, notifyTorrentComplete
+    deleteTaskBatch, notifyTorrentComplete,
+    retryTask
 } from '#modules/anime/service/rss/rssTaskService.js';
 import { NEED_AUTH_CLIENT } from '#constants/authorizationConst.js';
 import { defineRoutes } from '#utils/defineUtil.js';
@@ -15,7 +16,7 @@ import { authAuthenticated, authManage, authService } from '#modules/account/uti
 const { POST } = apiMethodConst;
 const needSecret = () => 'mAou5820.anime.rssTask';
 
-const needTaskInfoAuth = authAuthenticated([NEED_AUTH_CLIENT.MANAGE, NEED_AUTH_CLIENT.ANIME], {
+const needAnimeOrManageAuth = authAuthenticated([NEED_AUTH_CLIENT.MANAGE, NEED_AUTH_CLIENT.ANIME], {
     conditionalPermissions: [
         {
             when: ({ actor }) => actor.clientId === NEED_AUTH_CLIENT.MANAGE,
@@ -36,12 +37,12 @@ export default defineRoutes({
     },
 
     /**
-     * 响应 Webhook 或手动添加一条 RSS 种子下载任务到 qBittorrent
+     * 响应 Webhook 或手动添加一条 RSS 种子下载任务到 qBittorrent（双端共享：MANAGE 端需 ANIME_MANAGE，ANIME 端普通用户可用）
      * 请求体参数：{ rssSubsId: number, rssResultId: number }
      */
     '/addTask': {
         method: POST,
-        needAuth: authAuthenticated([NEED_AUTH_CLIENT.ANIME]),
+        needAuth: needAnimeOrManageAuth,
         preCheck: req => checkBodyKeysNotBlank(req, ['rssSubsId', 'rssResultId']),
         callback: req => addRssTaskFromWebhook(req.body.rssSubsId, req.body.rssResultId)
     },
@@ -63,7 +64,7 @@ export default defineRoutes({
      */
     '/taskInfo': {
         method: POST,
-        needAuth: needTaskInfoAuth,
+        needAuth: needAnimeOrManageAuth,
         preCheck: req => checkBodyKeyNotEmptyArray(req, 'taskIds'),
         callback: req => queryTaskTorrentInfo(req.body.taskIds)
     },
@@ -106,6 +107,16 @@ export default defineRoutes({
         method: POST,
         preCheck: req => checkBodyKeyNotBlank(req, 'taskId'),
         callback: req => resumeTask(req.body.taskId)
+    },
+
+    /**
+     * 重试失败或解析失败的下载任务（自动反查接管 qBittorrent 已有种子或重新投递解析）
+     * 请求体参数：{ taskId: number }
+     */
+    '/retryTask': {
+        method: POST,
+        preCheck: req => checkBodyKeyNotBlank(req, 'taskId'),
+        callback: req => retryTask(req.body.taskId)
     },
 
     /**
