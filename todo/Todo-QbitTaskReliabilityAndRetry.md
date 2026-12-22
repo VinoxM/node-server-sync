@@ -2,7 +2,7 @@
 
 > 关联文档：
 > - 历史改造留档：`todo/Todo-RssDownloadRebuild.md`
-> - 前端联调文档：`node-manage/todo/Todo-QbitTaskReliabilityAndRetry.md`（已落地，待线上联调）、`node-anime/todo/Todo-RssTaskRetry.md`（可选）
+> - 前端联调文档：`node-manage/todo/Todo-QbitTaskReliabilityAndRetry.md`（已完成联调验收）、`node-anime/todo/Todo-RssTaskRetry.md`（可选）
 
 ## 一、背景与根因总结
 
@@ -221,7 +221,7 @@
   - [x] `storageSchema` 配置校验 `qbit.rpc.timeout` 默认值 `10000` 及合法性生效；
   - [x] 隔离 SQLite 内存库验证 `subjectsRep` 的 `failedTask` 与 `rssTaskRep.selectFailedCount` / `getRssCardFailedViews` 的 `taskFailedCount` 统计准确，`EXPLAIN QUERY PLAN` 命中 `COVERING INDEX idx_rss_tt_status (status=?)`。
 
-### 联调待验证（需前端/线上环境配合）
-- [ ] 线上对当前已存在的超时失败记录执行删除重加或调用 `/anime/rss/task/retryTask`，验证自动接管已完成种子并入库 MinIO。
-- [ ] `node-manage` 首页异常概览（`taskFailedCount`）、番剧列表外层角标（`failedTask`）及任务列表 `/anime/rss/task/retryTask` 按钮联调。
-- [ ] `node-anime` 对 `taskStatus === '0'` 允许重新触发添加联调（可选）。
+### 联调验证
+- [x] 线上对当前已存在的超时失败记录执行删除重加或调用 `/anime/rss/task/retryTask`，验证自动接管已完成种子并入库 MinIO。
+- [x] `node-manage` 首页异常概览（`taskFailedCount`）、番剧列表外层角标（`failedTask`）及任务列表 `/anime/rss/task/retryTask` 按钮联调。
+- [ ] `node-anime` 对 `taskStatus === '0'` 允许重新触发添加联调（可选，暂未实施）。
