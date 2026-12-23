@@ -49,6 +49,7 @@ export const NOTIFICATION_EVENT = Object.freeze({
     ANIME_RSS_SUBSCRIBE: 'anime-rss-subscribe',
     BANGUMI_IMAGE: 'bangumi-image',
     CLASH_SUBSCRIBE: 'clash-subscribe',
+    TAILSCALE: 'tailscale',
     KURO_GAME_SIGN: 'kuro-game-sign',
     SYSTEM_CONFIG: 'system-config',
     SCHEDULE_JOB: 'schedule-job'
@@ -67,6 +68,7 @@ export const NOTIFICATION_EVENT_DEFAULT_SCOPE = Object.freeze({
     [NOTIFICATION_EVENT.SCHEDULE_JOB]: PERMISSION.OPS_NOTIFICATION_SYSTEM,
     [NOTIFICATION_EVENT.SYSTEM_CONFIG]: PERMISSION.OPS_NOTIFICATION_SYSTEM,
     [NOTIFICATION_EVENT.CLASH_SUBSCRIBE]: PERMISSION.OPS_NOTIFICATION_SYSTEM,
+    [NOTIFICATION_EVENT.TAILSCALE]: PERMISSION.OPS_NOTIFICATION_SYSTEM,
     [NOTIFICATION_EVENT.KURO_GAME_SIGN]: PERMISSION.OPS_NOTIFICATION_SYSTEM,
     [NOTIFICATION_EVENT.MESSAGE]: PERMISSION.OPS_NOTIFICATION_SYSTEM,
     [NOTIFICATION_EVENT.MEDIA_MINIO]: PERMISSION.OPS_NOTIFICATION_MEDIA,
@@ -149,6 +151,12 @@ export const NOTIFICATION_EVENT_META = Object.freeze([
         label: 'Clash 订阅流量',
         description: '代理节点订阅流量同步报告',
         actions: Object.freeze(['traffic-report'])
+    }),
+    Object.freeze({
+        event: NOTIFICATION_EVENT.TAILSCALE,
+        label: 'Tailscale 密钥托管与巡检',
+        description: 'Tailscale Auth-Key 自动轮换、对账异常与受管标签机器只读巡检提醒',
+        actions: Object.freeze(['key-rotated', 'key-sync-failed', 'machine-scan-report'])
     }),
     Object.freeze({
         event: NOTIFICATION_EVENT.KURO_GAME_SIGN,

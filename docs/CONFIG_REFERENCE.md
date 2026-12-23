@@ -128,6 +128,7 @@ MinIO 多集群客户端、Qdrant 向量库、SSH 远端执行节点、Aria2 与
 | `qbit.rpc.username` | `string` | — | 是 | 否 | qBittorrent 登录用户名（可选） |
 | `qbit.rpc.password` | `string` | — | 是 | 是 | qBittorrent 登录密码（可选） |
 | `qbit.rpc.savePath` | `string` | — | 是 | 否 | qBittorrent 默认保存路径 |
+| `qbit.rpc.timeout` | `number<ms>` | `10000` | 是 | 否 | qBittorrent WebUI RPC 请求超时时间（毫秒） |
 
 ## 调度任务、实时推送与 MCP 网关 (`schedule`)
 
@@ -214,7 +215,24 @@ BGE-M3 向量嵌入、Sakura 日中翻译与 Qwen 通用大模型下游服务地
 | `clash.concat.fallbackUrl` | `url` | `"http://www.gstatic.com/generate_204"` | 是 | 否 | 代理测速与健康检查默认 URL |
 | `clash.concat.groupMapping` | `Record<group, string[]>` | `{}` | 是 | 否 | 按关键词将节点归类至地区分组的映射表 |
 | `clash.backup.fileLimit` | `number` | `10` | 是 | 否 | Clash 历史备份文件最大保留份数 |
+| `tailscale.enable` | `boolean` | `false` | 是 | 否 | 是否启用 Tailscale Auth-Key 动态托管与只读机器巡检 |
+| `tailscale.apiBaseUrl` | `url` | `"https://api.tailscale.com"` | 是 | 否 | Tailscale REST API v2 基础地址 |
+| `tailscale.tailnet` | `string` | `"-"` | 是 | 否 | 目标 Tailnet 标识（默认 "-" 表示当前 OAuth Client 所属主 Tailnet） |
+| `tailscale.managedTag` | `string` | `"tag:mihomo-client"` | 是 | 否 | 唯一受管的 Tailscale ACL Tag（仅查询与操作该 Tag 下的 Auth-Key 与机器） |
+| `tailscale.keyDescriptionPrefix` | `string` | `"ns-mihomo-"` | 是 | 否 | 托管 Auth-Key 的描述前缀（仅允许字母、数字、空格与连字符，用于识别本服务签发的密钥） |
+| `tailscale.useProxy` | `boolean` | `true` | 是 | 否 | 访问 Tailscale API 时是否复用全局 axios.proxy 代理 |
+| `tailscale.timeoutMs` | `number<ms>` | `10000` | 是 | 否 | Tailscale API 单次请求超时时间（毫秒） |
+| `tailscale.oauth.clientId` | `string` | `***` | 是 | 是 | Tailscale OAuth Client ID（仅通过私有配置或 K3S ConfigMap 注入） |
+| `tailscale.oauth.clientSecret` | `string` | `***` | 是 | 是 | Tailscale OAuth Client Secret（仅通过私有配置或 K3S ConfigMap 注入） |
+| `tailscale.keyDefaults.reusable` | `boolean` | `true` | 是 | 否 | 新签发 Auth-Key 默认是否可复用（经常重连场景默认开启） |
+| `tailscale.keyDefaults.ephemeral` | `boolean` | `true` | 是 | 否 | 新签发 Auth-Key 默认是否为临时节点（离线自动清理） |
+| `tailscale.keyDefaults.preauthorized` | `boolean` | `true` | 是 | 否 | 新签发 Auth-Key 默认是否免审批自动授权入网 |
+| `tailscale.keyDefaults.expirySeconds` | `number<s>` | `7776000` | 是 | 否 | 新签发 Auth-Key 默认有效期秒数（3600 ~ 7776000，默认 90 天） |
+| `tailscale.rotation.renewBeforeDays` | `number<days>` | `7` | 是 | 否 | Auth-Key 距离过期不足指定天数时自动触发轮换 |
+| `tailscale.rotation.oldKeyGraceHours` | `number<hours>` | `24` | 是 | 否 | 轮换新 Key 后旧 Key 保留宽限期小时数（到期后再自动吊销） |
+| `tailscale.machineScan.staleOfflineDays` | `number<days>` | `14` | 是 | 否 | 受管标签机器连续离线达到该天数后在只读巡检报告中标记为疑似僵尸机（不触发删除） |
 | `crawl.browser.headless` | `boolean` | `true` | 是 | 否 | Puppeteer 爬虫浏览器是否无头运行 |
+| `crawl.browser.executablePath` | `string` | — | 是 | 否 | Chromium 可执行文件路径（缺省自动读取环境变量或按运行环境探测） |
 | `crawl.browser.idleTimeout` | `number<ms>` | `300000` | 是 | 否 | 爬虫浏览器空闲自动回收超时（毫秒） |
 | `crawl.browser.proxy` | `string` | — | 是 | 否 | 爬虫浏览器代理地址 |
 | `crawl.browser.args` | `string[]` | `[]` | 是 | 否 | Chromium 额外启动参数 |

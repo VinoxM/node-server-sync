@@ -655,3 +655,33 @@ sqlite:
           );
           CREATE INDEX `idx_todo_items_query` ON todo_items(`uid`, `tab_id`, `is_deleted`, `is_done`, `rank`);
           CREATE INDEX `idx_todo_items_snapshot` ON todo_items(`uid`, `is_deleted`, `id`);
+    tailscale:
+      # Tailscale 受管设备与动态 Auth-Key 映射表
+      - tableName: tailscale_device_key
+        DDL: |
+          CREATE TABLE tailscale_device_key (
+            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            `device` VARCHAR(64) NOT NULL,
+            `hostname` VARCHAR(100) DEFAULT NULL,
+            `tag` VARCHAR(64) NOT NULL DEFAULT 'tag:mihomo-client',
+            `key_id` VARCHAR(64) DEFAULT NULL,
+            `auth_key_cipher` TEXT DEFAULT NULL,
+            `reusable` INTEGER NOT NULL DEFAULT 1,
+            `ephemeral` INTEGER NOT NULL DEFAULT 1,
+            `preauthorized` INTEGER NOT NULL DEFAULT 1,
+            `expiry_seconds` INTEGER NOT NULL DEFAULT 7776000,
+            `key_created_at` DATETIME DEFAULT NULL,
+            `key_expires_at` DATETIME DEFAULT NULL,
+            `prev_key_id` VARCHAR(64) DEFAULT NULL,
+            `prev_key_revoke_after` DATETIME DEFAULT NULL,
+            `enabled` INTEGER NOT NULL DEFAULT 1,
+            `status` VARCHAR(24) NOT NULL DEFAULT 'active',
+            `remark` VARCHAR(255) DEFAULT NULL,
+            `last_rotated_at` DATETIME DEFAULT NULL,
+            `last_sync_at` DATETIME DEFAULT NULL,
+            `create_time` DATETIME NOT NULL,
+            `update_time` DATETIME NOT NULL,
+            CONSTRAINT `idx_ts_device_unique` UNIQUE (`device`)
+          );
+          CREATE INDEX `idx_ts_device_key_id` ON tailscale_device_key(`key_id`);
+          CREATE INDEX `idx_ts_device_status_expires` ON tailscale_device_key(`enabled`, `status`, `key_expires_at`);

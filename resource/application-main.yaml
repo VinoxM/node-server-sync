@@ -80,6 +80,9 @@ schedule:
   clashSubscribe:
     enable: true
     cron: 0 0 0/12 * * *
+  tailscaleSync:
+    enable: false
+    cron: 0 30 3 * * *
   ipBlockerClean:
     enable: true
     cron: 0 0/10 * * * *
@@ -188,6 +191,27 @@ clash:
       KR: ["韩"]
   backup:
     fileLimit: 10
+tailscale:
+  enable: false
+  apiBaseUrl: https://api.tailscale.com
+  tailnet: "-"
+  managedTag: "tag:mihomo-client"
+  keyDescriptionPrefix: "ns-mihomo-"
+  useProxy: true
+  timeoutMs: 10000
+  oauth:
+    clientId: ""
+    clientSecret: ""
+  keyDefaults:
+    reusable: true
+    ephemeral: true
+    preauthorized: true
+    expirySeconds: 7776000
+  rotation:
+    renewBeforeDays: 7
+    oldKeyGraceHours: 24
+  machineScan:
+    staleOfflineDays: 14
 statistics:
   scanOptions:
     - dbName: rss

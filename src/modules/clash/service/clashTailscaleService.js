@@ -3,22 +3,12 @@ import path from 'path';
 import clashConst from '../constants/clashFileNameConst.js';
 import yaml, { isMap, isSeq } from 'yaml';
 import { getItem } from '#utils/objectUtil.js';
+import { getEffectiveDeviceConfig } from '#modules/tailscale/service/tailscaleKeyService.js';
 
 /**
  * @typedef {import('#types/clashTypes.d.ts').ClashConfig} ClashConfig
  * @typedef {import('#types/clashTypes.d.ts').ClashTailscaleDeviceConfig} ClashTailscaleDeviceConfig
  */
-
-const FORBIDDEN_DEVICE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
-/**
- * 判断值是否为普通对象（非 null、非数组）
- * @param {any} value
- * @returns {boolean}
- */
-function isPlainObject(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 /**
  * 将 Tailscale 专用的代理节点与分流规则融合追加到给定的 Clash 配置中
@@ -63,80 +53,13 @@ export function concatTailscale(data) {
 }
 
 /**
- * 从 `clash.path.tailscale/device-conf.yaml` 解析指定设备的 Tailscale 覆写配置
- * 支持顶层 `devices:` 映射及顶层扁平映射两种结构；单设备项支持纯字符串（仅 auth-key）或对象（auth-key / hostname）
+ * 从本地 SQLite (`tailscale.db -> tailscale_device_key`) 解析指定设备的有效 Tailscale 覆写配置
  * @param {unknown} device - 请求传入的设备标识
- * @returns {ClashTailscaleDeviceConfig} 归一化后的设备覆写配置
- * @throws {object} 设备参数非法、映射文件缺失或未命中配置时抛出 400 错误
+ * @returns {Promise<ClashTailscaleDeviceConfig>} 归一化后的设备覆写配置
+ * @throws {object} 设备参数非法、未纳管、已禁用或密钥失效时抛出 400 错误
  */
-export function resolveTailscaleDeviceConfig(device) {
-    if (typeof device !== 'string') {
-        __log.warn('[Clash Tailscale] Invalid tailscale device param type.');
-        __throwMessage('Invalid tailscale device.', -1, 400);
-    }
-    const normalizedDevice = device.trim();
-    if (!normalizedDevice || FORBIDDEN_DEVICE_KEYS.has(normalizedDevice)) {
-        __log.warn('[Clash Tailscale] Tailscale device param is blank or forbidden.');
-        __throwMessage('Invalid tailscale device.', -1, 400);
-    }
-
-    const tailscaleConfPath = __env.get('clash.path.tailscale');
-    if (__isBlank(tailscaleConfPath)) {
-        __log.warn('[Clash Tailscale] Tailscale config path is blank.');
-        __throwMessage('Invalid tailscale device.', -1, 400);
-    }
-
-    const devicesConfPath = path.join(tailscaleConfPath, clashConst.TAILSCALE_DEVICE_FILE_NAME);
-    if (!fs.existsSync(devicesConfPath) || !fs.lstatSync(devicesConfPath).isFile()) {
-        __log.warn('[Clash Tailscale] Tailscale devices conf file does not exist.');
-        __throwMessage('Invalid tailscale device.', -1, 400);
-    }
-
-    let parsed;
-    try {
-        const fileStr = fs.readFileSync(devicesConfPath, 'utf8');
-        parsed = yaml.parse(fileStr);
-    } catch (ex) {
-        __log.error(`[Clash Tailscale] Parse devices conf file[${devicesConfPath}] failed.`, ex);
-        __throwMessage('Invalid tailscale device.', -1, 400);
-    }
-
-    let devicesMap = null;
-    if (isPlainObject(parsed)) {
-        if (Object.prototype.hasOwnProperty.call(parsed, 'devices')) {
-            devicesMap = isPlainObject(parsed.devices) ? parsed.devices : {};
-        } else {
-            devicesMap = parsed;
-        }
-    }
-
-    if (!devicesMap || !Object.prototype.hasOwnProperty.call(devicesMap, normalizedDevice)) {
-        __log.warn(`[Clash Tailscale] Tailscale device[${normalizedDevice}] not found.`);
-        __throwMessage('Invalid tailscale device.', -1, 400);
-    }
-
-    const entry = devicesMap[normalizedDevice];
-    let authKey = '';
-    let hostname;
-
-    if (typeof entry === 'string') {
-        authKey = entry.trim();
-    } else if (isPlainObject(entry)) {
-        const rawAuthKey = entry['auth-key'] ?? entry.authKey;
-        if (typeof rawAuthKey === 'string') {
-            authKey = rawAuthKey.trim();
-        }
-        if (typeof entry.hostname === 'string' && entry.hostname.trim().length > 0) {
-            hostname = entry.hostname.trim();
-        }
-    }
-
-    if (!authKey) {
-        __log.warn(`[Clash Tailscale] Tailscale device[${normalizedDevice}] auth-key is blank or invalid.`);
-        __throwMessage('Invalid tailscale device.', -1, 400);
-    }
-
-    return hostname ? { authKey, hostname } : { authKey };
+export async function resolveTailscaleDeviceConfig(device) {
+    return getEffectiveDeviceConfig(device);
 }
 
 /**

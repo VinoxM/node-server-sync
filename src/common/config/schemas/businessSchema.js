@@ -357,6 +357,106 @@ export default defineConfigSection({
             hotReload: true
         },
 
+        // --- Tailscale ---
+        'tailscale.enable': {
+            schema: z.boolean().default(false),
+            typeLabel: 'boolean',
+            description: '是否启用 Tailscale Auth-Key 动态托管与只读机器巡检',
+            hotReload: true
+        },
+        'tailscale.apiBaseUrl': {
+            schema: z.url().default('https://api.tailscale.com'),
+            typeLabel: 'url',
+            description: 'Tailscale REST API v2 基础地址',
+            hotReload: true
+        },
+        'tailscale.tailnet': {
+            schema: z.string().min(1).default('-'),
+            typeLabel: 'string',
+            description: '目标 Tailnet 标识（默认 "-" 表示当前 OAuth Client 所属主 Tailnet）',
+            hotReload: true
+        },
+        'tailscale.managedTag': {
+            schema: z.string().regex(/^tag:[a-zA-Z0-9._-]+$/).default('tag:mihomo-client'),
+            typeLabel: 'string',
+            description: '唯一受管的 Tailscale ACL Tag（仅查询与操作该 Tag 下的 Auth-Key 与机器）',
+            hotReload: true
+        },
+        'tailscale.keyDescriptionPrefix': {
+            schema: z.string().regex(/^[a-zA-Z0-9 -]{1,24}$/).default('ns-mihomo-'),
+            typeLabel: 'string',
+            description: '托管 Auth-Key 的描述前缀（仅允许字母、数字、空格与连字符，用于识别本服务签发的密钥）',
+            hotReload: true
+        },
+        'tailscale.useProxy': {
+            schema: z.boolean().default(true),
+            typeLabel: 'boolean',
+            description: '访问 Tailscale API 时是否复用全局 axios.proxy 代理',
+            hotReload: true
+        },
+        'tailscale.timeoutMs': {
+            schema: z.number().int().min(1000).max(60000).default(10000),
+            typeLabel: 'number<ms>',
+            description: 'Tailscale API 单次请求超时时间（毫秒）',
+            hotReload: true
+        },
+        'tailscale.oauth.clientId': {
+            schema: z.string().default(''),
+            typeLabel: 'string',
+            description: 'Tailscale OAuth Client ID（仅通过私有配置或 K3S ConfigMap 注入）',
+            hotReload: true,
+            sensitive: true
+        },
+        'tailscale.oauth.clientSecret': {
+            schema: z.string().default(''),
+            typeLabel: 'string',
+            description: 'Tailscale OAuth Client Secret（仅通过私有配置或 K3S ConfigMap 注入）',
+            hotReload: true,
+            sensitive: true
+        },
+        'tailscale.keyDefaults.reusable': {
+            schema: z.boolean().default(true),
+            typeLabel: 'boolean',
+            description: '新签发 Auth-Key 默认是否可复用（经常重连场景默认开启）',
+            hotReload: true
+        },
+        'tailscale.keyDefaults.ephemeral': {
+            schema: z.boolean().default(true),
+            typeLabel: 'boolean',
+            description: '新签发 Auth-Key 默认是否为临时节点（离线自动清理）',
+            hotReload: true
+        },
+        'tailscale.keyDefaults.preauthorized': {
+            schema: z.boolean().default(true),
+            typeLabel: 'boolean',
+            description: '新签发 Auth-Key 默认是否免审批自动授权入网',
+            hotReload: true
+        },
+        'tailscale.keyDefaults.expirySeconds': {
+            schema: z.number().int().min(3600).max(7776000).default(7776000),
+            typeLabel: 'number<s>',
+            description: '新签发 Auth-Key 默认有效期秒数（3600 ~ 7776000，默认 90 天）',
+            hotReload: true
+        },
+        'tailscale.rotation.renewBeforeDays': {
+            schema: z.number().int().min(1).max(60).default(7),
+            typeLabel: 'number<days>',
+            description: 'Auth-Key 距离过期不足指定天数时自动触发轮换',
+            hotReload: true
+        },
+        'tailscale.rotation.oldKeyGraceHours': {
+            schema: z.number().int().min(0).max(168).default(24),
+            typeLabel: 'number<hours>',
+            description: '轮换新 Key 后旧 Key 保留宽限期小时数（到期后再自动吊销）',
+            hotReload: true
+        },
+        'tailscale.machineScan.staleOfflineDays': {
+            schema: z.number().int().min(1).max(365).default(14),
+            typeLabel: 'number<days>',
+            description: '受管标签机器连续离线达到该天数后在只读巡检报告中标记为疑似僵尸机（不触发删除）',
+            hotReload: true
+        },
+
         // --- Crawl ---
         'crawl.browser.headless': {
             schema: z.boolean().default(true),

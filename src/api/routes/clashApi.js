@@ -30,7 +30,7 @@ export default defineRoutes({
 
     /**
      * 订阅客户端拉取 Clash 配置文件接口
-     * 支持请求头 `secret` 或查询参数 `?secret=...` 鉴权；当 `?type=tailscale` 时必须提供合法的 `&device=<name>` 参数以覆写 Tailscale 设备密钥与主机名
+     * 支持请求头 `secret` 或查询参数 `?secret=...` 鉴权；当 `?type=tailscale` 时必须提供合法的 `&device=<name>` 参数以从本地 SQLite 覆写 Tailscale 设备密钥与主机名
      */
     ["/" + clashFileName]: {
         method: GET,

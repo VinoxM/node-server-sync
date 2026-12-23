@@ -29,6 +29,8 @@ export const PERMISSION = Object.freeze({
     OPS_STORAGE_WRITE: 'ops:storage:write',
     OPS_SYSTEM_READ: 'ops:system:read',
     OPS_SYSTEM_WRITE: 'ops:system:write',
+    OPS_TAILSCALE_READ: 'ops:tailscale:read',
+    OPS_TAILSCALE_WRITE: 'ops:tailscale:write',
 
     // 局域网设备管理
     ARP_READ: 'arp:read',
@@ -179,6 +181,22 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
         label: '系统运维配置控制',
         description: '热重载系统运维配置（如 ARP 目标列表等高危系统控制操作，禁止通过 PAT 委托）',
         implies: Object.freeze([PERMISSION.OPS_SYSTEM_READ]),
+        patIssuable: false
+    }),
+    Object.freeze({
+        code: PERMISSION.OPS_TAILSCALE_READ,
+        group: 'ops',
+        label: 'Tailscale 设备与巡检只读',
+        description: '查看 SQLite 托管的 Tailscale 设备列表与受管标签机器只读巡检报告（不含密钥明文）',
+        implies: Object.freeze([PERMISSION.MANAGE_ACCESS]),
+        patIssuable: false
+    }),
+    Object.freeze({
+        code: PERMISSION.OPS_TAILSCALE_WRITE,
+        group: 'ops',
+        label: 'Tailscale 密钥托管控制',
+        description: '新增、更新、轮换与删除受管标签 Tailscale 设备密钥及手动触发对账同步（禁止通过 PAT 委托）',
+        implies: Object.freeze([PERMISSION.OPS_TAILSCALE_READ]),
         patIssuable: false
     }),
     Object.freeze({

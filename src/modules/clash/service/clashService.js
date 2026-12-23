@@ -18,7 +18,7 @@ import { applyTailscaleDeviceOverride, resolveTailscaleDeviceConfig } from './cl
  */
 export async function getClashFileContent(fileName = clashConst.LATEST_FILE_NAME, options = {}) {
     const isTailscaleFile = fileName === clashConst.TAILSCALE_LATEST_FILE_NAME;
-    const deviceConfig = isTailscaleFile ? resolveTailscaleDeviceConfig(options?.device) : null;
+    const deviceConfig = isTailscaleFile ? await resolveTailscaleDeviceConfig(options?.device) : null;
 
     const persistencePath = __env.get('clash.path.persistence', '@/');
     const filePath = __join(persistencePath, fileName);

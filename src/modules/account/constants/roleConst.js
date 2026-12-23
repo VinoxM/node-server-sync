@@ -122,6 +122,7 @@ export const USER_ROLE_DEFINITIONS = Object.freeze([
             PERMISSION.OPS_NOTIFICATION_READ,
             PERMISSION.OPS_STORAGE_READ,
             PERMISSION.OPS_SYSTEM_READ,
+            PERMISSION.OPS_TAILSCALE_READ,
             PERMISSION.ARP_READ
         ]),
         assignable: true,
