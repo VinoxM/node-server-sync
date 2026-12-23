@@ -81,7 +81,7 @@ schedule:
     enable: true
     cron: 0 0 0/12 * * *
   tailscaleSync:
-    enable: false
+    enable: true
     cron: 0 30 3 * * *
   ipBlockerClean:
     enable: true
