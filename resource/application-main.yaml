@@ -212,6 +212,11 @@ tailscale:
     oldKeyGraceHours: 24
   machineScan:
     staleOfflineDays: 14
+  machineCleanup:
+    enable: false
+    dryRun: true
+    maxDeletePerRun: 5
+    protectedHostnames: []
 statistics:
   scanOptions:
     - dbName: rss

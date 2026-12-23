@@ -230,7 +230,11 @@ BGE-M3 向量嵌入、Sakura 日中翻译与 Qwen 通用大模型下游服务地
 | `tailscale.keyDefaults.expirySeconds` | `number<s>` | `7776000` | 是 | 否 | 新签发 Auth-Key 默认有效期秒数（3600 ~ 7776000，默认 90 天） |
 | `tailscale.rotation.renewBeforeDays` | `number<days>` | `7` | 是 | 否 | Auth-Key 距离过期不足指定天数时自动触发轮换 |
 | `tailscale.rotation.oldKeyGraceHours` | `number<hours>` | `24` | 是 | 否 | 轮换新 Key 后旧 Key 保留宽限期小时数（到期后再自动吊销） |
-| `tailscale.machineScan.staleOfflineDays` | `number<days>` | `14` | 是 | 否 | 受管标签机器连续离线达到该天数后在只读巡检报告中标记为疑似僵尸机（不触发删除） |
+| `tailscale.machineScan.staleOfflineDays` | `number<days>` | `14` | 是 | 否 | 受管标签机器连续离线达到该天数后标记为疑似僵尸机（亦作为定时自动清理离线阈值） |
+| `tailscale.machineCleanup.enable` | `boolean` | `false` | 是 | 否 | 是否开启定时自动清理受管标签离线僵尸机器（false 时定时任务仅只读巡检，不影响管理员手动删除） |
+| `tailscale.machineCleanup.dryRun` | `boolean` | `true` | 是 | 否 | 定时清理演练开关（true 时仅筛选并写入审计记录，不调用 Tailscale DELETE 接口） |
+| `tailscale.machineCleanup.maxDeletePerRun` | `number` | `5` | 是 | 否 | 单次定时清理允许删除的最大机器数熔断上限（超出则整批中止不删并告警） |
+| `tailscale.machineCleanup.protectedHostnames` | `string[]` | `[]` | 是 | 否 | 静态受保护主机名白名单（大小写不敏感，跳过定时自动清理） |
 | `crawl.browser.headless` | `boolean` | `true` | 是 | 否 | Puppeteer 爬虫浏览器是否无头运行 |
 | `crawl.browser.executablePath` | `string` | — | 是 | 否 | Chromium 可执行文件路径（缺省自动读取环境变量或按运行环境探测） |
 | `crawl.browser.idleTimeout` | `number<ms>` | `300000` | 是 | 否 | 爬虫浏览器空闲自动回收超时（毫秒） |

@@ -13,7 +13,12 @@ import {
     syncAndRotateExpiringKeys,
     updateDeviceMeta
 } from '#modules/tailscale/service/tailscaleKeyService.js';
-import { scanManagedMachines } from '#modules/tailscale/service/tailscaleMachineService.js';
+import {
+    cleanupStaleMachines,
+    deleteManagedMachines,
+    listMachineCleanupLogs,
+    scanManagedMachines
+} from '#modules/tailscale/service/tailscaleMachineService.js';
 
 const { GET, POST } = apiMethodConst;
 
@@ -38,6 +43,8 @@ export default defineRoutes({
     '/status': {
         method: GET,
         needAuth: authManage(PERMISSION.OPS_TAILSCALE_READ),
+        ignoreAccessPrint: true,
+        ignoreReturnPrint: true,
         callback: () => getTailscaleRuntimeStatus()
     },
 
@@ -47,6 +54,8 @@ export default defineRoutes({
     '/devices': {
         method: GET,
         needAuth: authManage(PERMISSION.OPS_TAILSCALE_READ),
+        ignoreAccessPrint: true,
+        ignoreReturnPrint: true,
         callback: () => listManagedDeviceKeys()
     },
 
@@ -109,11 +118,51 @@ export default defineRoutes({
     },
 
     /**
-     * 只读扫描受管标签下的机器在线状态与疑似僵尸机报告（不执行任何删除操作）
+     * 只读扫描受管标签下的机器在线状态、白名单保护状态与疑似僵尸机报告
      */
     '/machines/scan': {
         method: GET,
         needAuth: authManage(PERMISSION.OPS_TAILSCALE_READ),
         callback: () => scanManagedMachines({ strict: true, notify: false, trigger: 'Manual' })
+    },
+
+    /**
+     * 管理员手动单台或批量删除受管标签 (`tag:mihomo-client`) 机器（受保护机器需显式传 force=true）
+     * 请求体：{ nodeIds: string[], force?: boolean, reason?: string }
+     */
+    '/machines/delete': {
+        method: POST,
+        needAuth: authManage(PERMISSION.OPS_TAILSCALE_WRITE),
+        callback: (/** @type {ApiRequest} */ req) => deleteManagedMachines({
+            nodeIds: req.body?.nodeIds,
+            force: Boolean(req.body?.force),
+            reason: req.body?.reason,
+            triggerBy: req.actor?.uname || req.actor?.user?.uname || 'Admin'
+        })
+    },
+
+    /**
+     * 管理员手动触发离线僵尸机器清理或演练（支持 dryRun 覆盖，复用白名单保护与熔断护栏）
+     * 请求体：{ dryRun?: boolean }
+     */
+    '/machines/cleanup': {
+        method: POST,
+        needAuth: authManage(PERMISSION.OPS_TAILSCALE_WRITE),
+        callback: (/** @type {ApiRequest} */ req) => cleanupStaleMachines({
+            strict: true,
+            fromSchedule: false,
+            dryRun: req.body?.dryRun,
+            notify: false,
+            trigger: req.actor?.uname || req.actor?.user?.uname || 'Admin'
+        })
+    },
+
+    /**
+     * 分页查询受管机器清理、演练、白名单跳过与熔断审计日志
+     */
+    '/machines/logs': {
+        method: GET,
+        needAuth: authManage(PERMISSION.OPS_TAILSCALE_READ),
+        callback: (/** @type {ApiRequest} */ req) => listMachineCleanupLogs(req.query || {})
     }
 });

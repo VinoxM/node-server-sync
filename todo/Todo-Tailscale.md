@@ -42,7 +42,7 @@
 2. **创建受限 OAuth Client**（`Settings -> Trust credentials -> OAuth`）：
    - 授予以下 Scope，且**均只绑定 `tag:mihomo-client`**：
      - `auth_keys`（Write）：签发、列举、吊销 `tag:mihomo-client` 对应的 auth-key；
-     - `devices:core`（Read；若后续启用清理再扩为 Write + 仅绑定 `tag:mihomo-client`）：查询机器在线/离线状态。
+     - `devices:core`（Write，已完成配置）：查询机器在线/离线状态，并在二期清理启用后删除 `tag:mihomo-client` 下的僵尸机器。
    - 妥善保存 `client_id` 与 `client_secret`，通过**未入库配置或 K3S ConfigMap（`node-server-extra-config`）**注入服务端，严禁提交到 Git 仓库。
 
 ---
@@ -272,20 +272,70 @@ src/modules/tailscale/
 
 ---
 
-## 八、待办与待讨论事项（僵尸机器自动清理）
+## 八、二期方案：僵尸机器清理、白名单保护与审计记录（已确认）
 
-以下内容**本期不实施**，待日常巡检运行一段时间、收集真实在线/离线数据后再共同拍板：
+> Tailscale 侧 OAuth Client 已具备 `devices:core:write`（仅绑定 `tag:mihomo-client`），以下四项设计已全部确认，作为二期实施依据。
 
-1. **判定规则细化**：
-   - 长期离线阈值（如 7 / 14 / 30 天）是否需要区分设备类型（手机经常切网络 vs PC 长期休眠）？
-   - 同名重复节点（如 `mihomo-macbook` 与 `mihomo-macbook-1`）是“仅留最新一台在线/最近活跃的，其余离线副本超过 N 小时即删”，还是统一走长期离线阈值？
-2. **保护与白名单机制**：
-   - 是否在 `tailscale_device_key` 表增加 `protect_machine` 字段或单独的保护节点白名单，防止重要设备长期关机被误删？
-3. **执行安全护栏**：
-   - 每次定时清理的最大删除数量熔断上限（如单次最多删 5 台，超出则中止并告警，防止接口异常导致全量误删）；
-   - 开启自动删除前是否需要 `dryRun` 灰度期，以及 OAuth Client 届时将 `devices:core` 从 Read 升级为 Write（仍严格绑定 `tag:mihomo-client`）；
-4. **巡检历史留存**：
-   - 后续是否需要新增 `tailscale_machine_scan_log` 表记录历史巡检与删除审计日志。
+### 1. 判定规则与手动删除分工（已确认）
+- **定时自动清理**：仅使用全局统一离线阈值 `tailscale.machineScan.staleOfflineDays`（不区分设备类型），仅针对 `tag:mihomo-client` 且 `connectedToControl === false`、离线时长 `>= staleOfflineDays`、且不在白名单中的机器；
+- **同名重复节点**：定时任务不做特殊抢先清理限制，页面巡检继续标出 `duplicate_hostname_offline` 提示，由管理员在 `node-manage` 界面自行挑选并手动删除；
+- **新增后端接口**：
+  - `POST /tailscale/machines/delete`（`OPS_TAILSCALE_WRITE`）：支持传入 `{ nodeIds: string[], force?: boolean, reason?: string }` 进行单台或批量手动删除；后端先拉取当前 `tag:mihomo-client` 机器校验目标归属（非受管 tag 一律拒绝 403）、校验白名单保护（命中受保护节点且未传 `force: true` 时拒绝 409），删除后逐条写入审计记录表；
+  - `POST /tailscale/machines/cleanup`（`OPS_TAILSCALE_WRITE`）：支持管理员手动触发一次离线僵尸机清理（支持 `{ dryRun?: boolean }` 覆盖演练模式，复用同一套白名单与熔断逻辑）；
+  - `GET /tailscale/machines/logs`（`OPS_TAILSCALE_READ`）：分页查询清理与演练审计记录（支持 `page`、`pageSize`、`runType`、`action`、`keyword` 筛选）。
+
+### 2. 设备白名单保护机制（已确认）
+- 在 `tailscale_device_key` 表新增字段 `protect_machine INTEGER NOT NULL DEFAULT 0`：
+  - 同步更新 `resource/application-sqlite.yaml`；
+  - 在 `resource/execution/` 新增迁移脚本：`sort_1.sql` 幂等建 `tailscale_machine_cleanup_log` 表，`sort_2.js` 检查 `PRAGMA table_info(tailscale_device_key)` 缺失 `protect_machine` 时再执行 `ALTER TABLE`，兼容全新库与历史升级库不报重复列错误；
+- 匹配逻辑：若远端机器的 `hostname`（或去后缀基础主机名）命中任意一条 `protect_machine = 1` 的本地设备，或命中静态配置 `tailscale.machineCleanup.protectedHostnames`：
+  - **定时自动清理**：强制跳过该机器，并在记录表留痕 `action = 'skipped_protected'`；
+  - **页面手动删除**：卡片展示「受保护」护盾徽章，手动删除时弹出强化二次确认（后端默认拒绝，需显式传 `force: true` 才放行）；
+  - `scanManagedMachines()` 返回的每台机器对象新增 `protected: boolean` 与 `protectSource: 'device' | 'config' | null` 字段，便于前端直观展示。
+
+### 3. 执行安全护栏与配置项（已确认）
+新增 `tailscale.machineCleanup` 配置段（同步注册至 `businessSchema.js`、`application-main.yaml`、`application-dev.yaml` 及 `GET /tailscale/status` 非敏感摘要）：
+
+```yaml
+tailscale:
+  machineCleanup:
+    enable: false             # 是否开启定时自动清理（false 时定时任务仅只读巡检，不影响管理员手动删）
+    dryRun: true              # 演练开关：true 时定时任务只模拟筛选、写记录与通知，不调用 DELETE API
+    maxDeletePerRun: 5        # 单次定时清理最大删除数量熔断上限（1 ~ 50），超出则整批中止不删并告警
+    protectedHostnames: []    # 可选静态受保护主机名白名单（大小写不敏感）
+```
+
+护栏行为约定：
+- **单次熔断上限**：定时清理算出本次候选待删数量 `N > maxDeletePerRun` 时，**一台不删、整批中止**，写入 `action = 'aborted_circuit_breaker'` 审计记录，并发送 `NOTIFICATION_EVENT.TAILSCALE`（`extra.action = 'machine-cleanup-aborted'`，`level = ERROR`）告警；
+- **`dryRun` 灰度演练**：`dryRun: true` 时将所有命中阈值的机器写入 `run_type = 'schedule_dry_run'`、`action = 'dry_run_match'` 记录并汇总通知，确认准确后再置 `dryRun: false` 正式自动清理；
+- **管理员手动删除**：页面点选删除不受 `dryRun` 与定时熔断限制，但仍严格受 `tag:mihomo-client` 隔离校验、白名单二次确认（`force: true`）及审计落库约束；
+- **通知事件收敛扩展**：继续沿用 `NOTIFICATION_EVENT.TAILSCALE`，新增 `extra.action` 值 `machine-cleanup-report`（自动清理/演练结果汇总）与 `machine-cleanup-aborted`（熔断中止告警）。
+
+### 4. 审计记录表设计（已确认）
+在 `tailscale.db` 新增 `tailscale_machine_cleanup_log` 表，持久化记录所有自动清理、`dryRun` 演练、白名单跳过、熔断中止与管理员手动删除记录：
+
+```sql
+CREATE TABLE IF NOT EXISTS tailscale_machine_cleanup_log (
+  `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  `run_type` VARCHAR(24) NOT NULL,
+  `trigger_by` VARCHAR(64) NOT NULL,
+  `action` VARCHAR(32) NOT NULL,
+  `node_id` VARCHAR(64) DEFAULT NULL,
+  `hostname` VARCHAR(100) DEFAULT NULL,
+  `matched_device` VARCHAR(64) DEFAULT NULL,
+  `offline_days` REAL DEFAULT NULL,
+  `reason` VARCHAR(128) DEFAULT NULL,
+  `detail` TEXT DEFAULT NULL,
+  `create_time` DATETIME NOT NULL
+);
+CREATE INDEX IF NOT EXISTS `idx_ts_cleanup_log_time` ON tailscale_machine_cleanup_log(`create_time` DESC, `id` DESC);
+CREATE INDEX IF NOT EXISTS `idx_ts_cleanup_log_node` ON tailscale_machine_cleanup_log(`node_id`, `create_time`);
+```
+
+- 字段说明：
+  - `run_type`：`schedule_cleanup`（定时真删）/ `schedule_dry_run`（定时演练）/ `manual_cleanup`（手动触发批量清理）/ `manual_delete`（页面手动点删）；
+  - `action`：`deleted` / `dry_run_match` / `skipped_protected` / `aborted_circuit_breaker` / `failed`；
+  - `GET /tailscale/machines/logs` 返回 `{ total, page, pageSize, items }`，供 `node-manage` 新增第 3 个页签「清理记录」展示。
 
 ---
 
@@ -305,4 +355,8 @@ src/modules/tailscale/
   - 运行 `node --check` 与 `node --test test/tailscaleManagement.test.js test/clashTailscaleDevice.test.js test/routeAuthAudit.test.js test/authEnginePipeline.test.js test/accountRbacAuth.test.js test/configRegistry.test.js test/migrations.test.js test/notificationObservability.test.js` 全部通过（17/17）。
 - [x] **1.8** 后端状态摘要接口补充（配合 `node-manage` 管理页）：新增 `getTailscaleRuntimeStatus()` 与 `GET /tailscale/status`（`OPS_TAILSCALE_READ`），补充单测并重新运行 `tailscaleManagement.test.js`、`clashTailscaleDevice.test.js`、`routeAuthAudit.test.js`、`configRegistry.test.js` 全部通过。
 - [ ] **1.9** 生产联调（待人工）：在 Tailscale 控制台配置 `tag:mihomo-client` ACL 与 OAuth Client，通过私有配置 / K3S ConfigMap 注入凭证，通过 `node-manage` 页面（或 `/tailscale/devices/create`）初始化真实设备并验证 Mihomo 订阅拉取与只读机器巡检输出。
-- [ ] **2.x（待办）** 僵尸机器自动清理策略评审与实现（详见第八章）。
+- [x] **2.1** 数据库与配置扩展：`tailscale_device_key` 增补 `protect_machine` 列、新增 `tailscale_machine_cleanup_log` 表及幂等迁移脚本（`20261223_173000/tailscale_machine_cleanup_log.sort_1.sql` + `tailscale_device_key_add_protect.sort_2.js`），在 `application-main.yaml` / `application-dev.yaml` / `businessSchema.js` 补充 `tailscale.machineCleanup.*` 配置项并运行 `npm run gen:config-doc`。
+- [x] **2.2** 后端清理、白名单与记录实现：放开 `tailscaleClient.deleteManagedDevice`（删除前强校验目标机器必须携带 `tag:mihomo-client`），实现 `cleanupStaleMachines`（统一离线阈值 + 白名单跳过 + `dryRun` + 熔断上限）、`deleteManagedMachines`（管理员手动单删/批删 + 受保护节点 `force` 保护）与 `listMachineCleanupLogs`，接入 `tailscaleApi.js`、`tailscaleSyncSchedule.js` 与 `notificationConst.js`。
+- [x] **2.3** 前端联动（`node-manage`）：设备弹窗与卡片新增「保护机器」开关/徽标；Tab 2 机器卡片新增单删与勾选批量删除（受保护节点强化二次确认）及演练触发；新增第 3 个页签「清理记录」（`TailscaleCleanupLogsTab.vue`）展示 `tailscale_machine_cleanup_log`。
+- [x] **2.4** 隔离单测与双仓校验：补充自动清理、`dryRun`、白名单跳过、熔断中止、非受管 tag 删除拦截、手动删除审计日志及 `EXPLAIN QUERY PLAN` 索引命中单测，通过 `node --test`（15/15）与 `node-manage` `npm run check`。
+- [ ] **2.5** 二期生产联调（待人工）：重启 `node-server` 执行迁移后，先以 `machineCleanup.dryRun: true` 演练验证「清理记录」与白名单跳过效果，确认无误再按需开启正式自动清理。

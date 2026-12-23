@@ -31,7 +31,27 @@ export const TAILSCALE_DEFAULTS = Object.freeze({
     RENEW_BEFORE_DAYS: 7,
     OLD_KEY_GRACE_HOURS: 24,
     STALE_OFFLINE_DAYS: 14,
+    MACHINE_CLEANUP_ENABLE: false,
+    MACHINE_CLEANUP_DRY_RUN: true,
+    MACHINE_CLEANUP_MAX_DELETE_PER_RUN: 5,
     TOKEN_REFRESH_BUFFER_MS: 5 * 60 * 1000
+});
+
+/** 机器清理审计日志触发类型 */
+export const TAILSCALE_CLEANUP_RUN_TYPE = Object.freeze({
+    SCHEDULE_CLEANUP: 'schedule_cleanup',
+    SCHEDULE_DRY_RUN: 'schedule_dry_run',
+    MANUAL_CLEANUP: 'manual_cleanup',
+    MANUAL_DELETE: 'manual_delete'
+});
+
+/** 机器清理审计日志动作类型 */
+export const TAILSCALE_CLEANUP_ACTION = Object.freeze({
+    DELETED: 'deleted',
+    DRY_RUN_MATCH: 'dry_run_match',
+    SKIPPED_PROTECTED: 'skipped_protected',
+    ABORTED_CIRCUIT_BREAKER: 'aborted_circuit_breaker',
+    FAILED: 'failed'
 });
 
 /** 逻辑设备名合法性正则 */
@@ -56,5 +76,6 @@ export const TAILSCALE_ERROR_MSG = Object.freeze({
     UNMANAGED_TAG: 'Operation rejected: target resource is outside managed tag scope.',
     API_REQUEST_FAILED: 'Tailscale API request failed.',
     KEY_CRYPTO_FAILED: 'Tailscale auth-key encryption or decryption failed.',
-    DELETE_MACHINE_DISABLED: 'Tailscale machine deletion is disabled (scan-only mode).'
+    MACHINE_NOT_FOUND: 'Target machine not found or outside managed tag scope.',
+    PROTECTED_MACHINE_REQUIRES_FORCE: 'Target machine is protected by whitelist; confirm with force=true to delete.'
 });

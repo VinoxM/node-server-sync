@@ -47,6 +47,7 @@ function mapRow(row) {
         keyExpiresAt: row.keyExpiresAt ?? row.key_expires_at ?? null,
         prevKeyId: row.prevKeyId ?? row.prev_key_id ?? null,
         prevKeyRevokeAfter: row.prevKeyRevokeAfter ?? row.prev_key_revoke_after ?? null,
+        protectMachine: Number(row.protectMachine ?? row.protect_machine ?? 0) === 1,
         enabled: Number(row.enabled) === 1,
         status: row.status,
         remark: row.remark ?? null,
@@ -117,9 +118,9 @@ export default {
                 reusable, ephemeral, preauthorized, expiry_seconds,
                 key_created_at, key_expires_at,
                 prev_key_id, prev_key_revoke_after,
-                enabled, status, remark,
+                protect_machine, enabled, status, remark,
                 last_rotated_at, last_sync_at, create_time, update_time
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `;
         const params = [
             record.device,
@@ -135,6 +136,7 @@ export default {
             record.keyExpiresAt ?? null,
             record.prevKeyId ?? null,
             record.prevKeyRevokeAfter ?? null,
+            record.protectMachine ? 1 : 0,
             record.enabled ? 1 : 0,
             record.status,
             record.remark ?? null,
@@ -193,6 +195,7 @@ export default {
                 ephemeral = ?,
                 preauthorized = ?,
                 expiry_seconds = ?,
+                protect_machine = ?,
                 enabled = ?,
                 status = ?,
                 remark = ?,
@@ -205,6 +208,7 @@ export default {
             record.ephemeral ? 1 : 0,
             record.preauthorized ? 1 : 0,
             record.expirySeconds,
+            record.protectMachine ? 1 : 0,
             record.enabled ? 1 : 0,
             record.status,
             record.remark ?? null,

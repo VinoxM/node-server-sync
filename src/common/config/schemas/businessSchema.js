@@ -453,7 +453,31 @@ export default defineConfigSection({
         'tailscale.machineScan.staleOfflineDays': {
             schema: z.number().int().min(1).max(365).default(14),
             typeLabel: 'number<days>',
-            description: '受管标签机器连续离线达到该天数后在只读巡检报告中标记为疑似僵尸机（不触发删除）',
+            description: '受管标签机器连续离线达到该天数后标记为疑似僵尸机（亦作为定时自动清理离线阈值）',
+            hotReload: true
+        },
+        'tailscale.machineCleanup.enable': {
+            schema: z.boolean().default(false),
+            typeLabel: 'boolean',
+            description: '是否开启定时自动清理受管标签离线僵尸机器（false 时定时任务仅只读巡检，不影响管理员手动删除）',
+            hotReload: true
+        },
+        'tailscale.machineCleanup.dryRun': {
+            schema: z.boolean().default(true),
+            typeLabel: 'boolean',
+            description: '定时清理演练开关（true 时仅筛选并写入审计记录，不调用 Tailscale DELETE 接口）',
+            hotReload: true
+        },
+        'tailscale.machineCleanup.maxDeletePerRun': {
+            schema: z.number().int().min(1).max(50).default(5),
+            typeLabel: 'number',
+            description: '单次定时清理允许删除的最大机器数熔断上限（超出则整批中止不删并告警）',
+            hotReload: true
+        },
+        'tailscale.machineCleanup.protectedHostnames': {
+            schema: z.array(z.string().min(1)).default([]),
+            typeLabel: 'string[]',
+            description: '静态受保护主机名白名单（大小写不敏感，跳过定时自动清理）',
             hotReload: true
         },
 

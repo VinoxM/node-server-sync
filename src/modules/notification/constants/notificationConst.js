@@ -155,8 +155,8 @@ export const NOTIFICATION_EVENT_META = Object.freeze([
     Object.freeze({
         event: NOTIFICATION_EVENT.TAILSCALE,
         label: 'Tailscale 密钥托管与巡检',
-        description: 'Tailscale Auth-Key 自动轮换、对账异常与受管标签机器只读巡检提醒',
-        actions: Object.freeze(['key-rotated', 'key-sync-failed', 'machine-scan-report'])
+        description: 'Tailscale Auth-Key 自动轮换、对账异常、受管标签机器巡检提醒及僵尸机清理与熔断告警',
+        actions: Object.freeze(['key-rotated', 'key-sync-failed', 'machine-scan-report', 'machine-cleanup-report', 'machine-cleanup-aborted'])
     }),
     Object.freeze({
         event: NOTIFICATION_EVENT.KURO_GAME_SIGN,

@@ -48,8 +48,9 @@ export default defineRoutes({
             const device = req.query?.device;
             const isTailscale = type === 'tailscale';
             const fileName = isTailscale ? clashFileNameConst.TAILSCALE_LATEST_FILE_NAME : clashFileNameConst.LATEST_FILE_NAME;
-            const headerFileName = encodeURIComponent(clashFileName);
             const result = await getClashFileContent(fileName, isTailscale ? { device } : undefined);
+            const downloadFileName = isTailscale ? `config-${device.trim()}.yml` : clashFileName;
+            const headerFileName = encodeURIComponent(downloadFileName);
             const headers = {
                 'Access-Control-Allow-Origin': '*',
                 'Content-Type': 'text/plain;charset=UTF8',

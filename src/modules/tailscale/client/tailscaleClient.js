@@ -19,6 +19,7 @@ import {
  * @property {{ reusable: boolean, ephemeral: boolean, preauthorized: boolean, expirySeconds: number }} keyDefaults
  * @property {{ renewBeforeDays: number, oldKeyGraceHours: number }} rotation
  * @property {{ staleOfflineDays: number }} machineScan
+ * @property {{ enable: boolean, dryRun: boolean, maxDeletePerRun: number, protectedHostnames: string[] }} machineCleanup
  */
 
 /** @type {(config: import('axios').AxiosRequestConfig) => Promise<import('axios').AxiosResponse>} */
@@ -89,6 +90,15 @@ export function getTailscaleConfig() {
         ? rawStaleDays
         : TAILSCALE_DEFAULTS.STALE_OFFLINE_DAYS;
 
+    const machineCleanupRaw = raw.machineCleanup || {};
+    const rawMaxDel = Number(machineCleanupRaw.maxDeletePerRun);
+    const maxDeletePerRun = Number.isInteger(rawMaxDel) && rawMaxDel >= 1 && rawMaxDel <= 50
+        ? rawMaxDel
+        : TAILSCALE_DEFAULTS.MACHINE_CLEANUP_MAX_DELETE_PER_RUN;
+    const protectedHostnames = Array.isArray(machineCleanupRaw.protectedHostnames)
+        ? Array.from(new Set(machineCleanupRaw.protectedHostnames.map((h) => String(h || '').trim()).filter(Boolean)))
+        : [];
+
     return {
         enable: Boolean(raw.enable),
         apiBaseUrl,
@@ -110,6 +120,12 @@ export function getTailscaleConfig() {
         },
         machineScan: {
             staleOfflineDays
+        },
+        machineCleanup: {
+            enable: machineCleanupRaw.enable !== undefined ? Boolean(machineCleanupRaw.enable) : TAILSCALE_DEFAULTS.MACHINE_CLEANUP_ENABLE,
+            dryRun: machineCleanupRaw.dryRun !== undefined ? Boolean(machineCleanupRaw.dryRun) : TAILSCALE_DEFAULTS.MACHINE_CLEANUP_DRY_RUN,
+            maxDeletePerRun,
+            protectedHostnames
         }
     };
 }
@@ -616,11 +632,54 @@ export async function listManagedDevices() {
 }
 
 /**
- * 预留接口：删除受管 Tag 下的僵尸机器（本期严格禁用，不发送任何删除请求）
+ * 删除受管 Tag (`tailscale.managedTag`) 下的远端机器
+ * 删除前强制调用单机详情校验目标机器必须携带 managedTag，杜绝误删非受管或个人设备
  * @param {string} nodeId
- * @returns {Promise<never>}
+ * @returns {Promise<{ deleted: boolean, alreadyGone: boolean }>}
  */
 export async function deleteManagedDevice(nodeId) {
-    __log.warn(`[Tailscale Client] Blocked deleteManagedDevice(${String(nodeId || '')}): zombie cleanup is in scan-only mode.`);
-    __throwMessage(TAILSCALE_ERROR_MSG.DELETE_MACHINE_DISABLED, -1, 403);
+    const config = assertTailscaleConfigured();
+    const normalizedId = typeof nodeId === 'string' ? nodeId.trim() : '';
+    if (!normalizedId) {
+        __throwMessage(TAILSCALE_ERROR_MSG.INVALID_PARAMS, -1, 400);
+    }
+
+    const encodedId = encodeURIComponent(normalizedId);
+    let deviceDetail = null;
+    try {
+        const detailRes = await requestTailscaleApi(config, {
+            method: 'GET',
+            path: `/api/v2/device/${encodedId}`
+        });
+        deviceDetail = detailRes?.data || null;
+    } catch (err) {
+        if (extractHttpStatus(err) === 404) {
+            return { deleted: false, alreadyGone: true };
+        }
+        const { status, upstreamMsg } = extractHttpErrorInfo(err);
+        __log.error(`[Tailscale Client] Inspect device[${normalizedId}] before delete failed. status=${status ?? 'unknown'}${upstreamMsg ? `, message=${upstreamMsg}` : ''}`);
+        __throwMessage(TAILSCALE_ERROR_MSG.API_REQUEST_FAILED, -1, 502);
+    }
+
+    const tags = Array.isArray(deviceDetail?.tags) ? deviceDetail.tags.map((t) => String(t).trim()) : [];
+    if (!tags.includes(config.managedTag)) {
+        __log.warn(`[Tailscale Client] Refused to delete device[${normalizedId}] outside managedTag[${config.managedTag}].`);
+        __throwMessage(TAILSCALE_ERROR_MSG.UNMANAGED_TAG, -1, 403);
+    }
+
+    try {
+        await requestTailscaleApi(config, {
+            method: 'DELETE',
+            path: `/api/v2/device/${encodedId}`
+        });
+        return { deleted: true, alreadyGone: false };
+    } catch (err) {
+        if (extractHttpStatus(err) === 404) {
+            return { deleted: false, alreadyGone: true };
+        }
+        if (err?.msg) throw err;
+        const { status, upstreamMsg } = extractHttpErrorInfo(err);
+        __log.error(`[Tailscale Client] Delete managed device[${normalizedId}] failed. status=${status ?? 'unknown'}${upstreamMsg ? `, message=${upstreamMsg}` : ''}`);
+        __throwMessage(TAILSCALE_ERROR_MSG.API_REQUEST_FAILED, -1, 502);
+    }
 }

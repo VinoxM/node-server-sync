@@ -158,6 +158,7 @@ export function toSafeDeviceDto(row) {
         keyExpiresAt: row.keyExpiresAt,
         prevKeyId: row.prevKeyId,
         prevKeyRevokeAfter: row.prevKeyRevokeAfter,
+        protectMachine: Boolean(row.protectMachine),
         enabled: row.enabled,
         status: row.status,
         remark: row.remark,
@@ -180,7 +181,13 @@ export function getTailscaleRuntimeStatus() {
         keyDescriptionPrefix: config.keyDescriptionPrefix,
         keyDefaults: { ...config.keyDefaults },
         rotation: { ...config.rotation },
-        machineScan: { ...config.machineScan }
+        machineScan: { ...config.machineScan },
+        machineCleanup: {
+            enable: config.machineCleanup.enable,
+            dryRun: config.machineCleanup.dryRun,
+            maxDeletePerRun: config.machineCleanup.maxDeletePerRun,
+            protectedHostnames: [...config.machineCleanup.protectedHostnames]
+        }
     };
 }
 
@@ -243,6 +250,7 @@ export async function createDeviceKey(payload) {
     const reusable = payload?.reusable !== undefined ? Boolean(payload.reusable) : config.keyDefaults.reusable;
     const ephemeral = payload?.ephemeral !== undefined ? Boolean(payload.ephemeral) : config.keyDefaults.ephemeral;
     const preauthorized = payload?.preauthorized !== undefined ? Boolean(payload.preauthorized) : config.keyDefaults.preauthorized;
+    const protectMachine = payload?.protectMachine !== undefined ? Boolean(payload.protectMachine) : false;
     const expirySeconds = normalizeExpirySeconds(payload?.expirySeconds, config.keyDefaults.expirySeconds);
 
     const existing = await tailscaleDeviceKeyRep.selectByDevice(device);
@@ -279,6 +287,7 @@ export async function createDeviceKey(payload) {
             keyExpiresAt,
             prevKeyId: null,
             prevKeyRevokeAfter: null,
+            protectMachine,
             enabled: true,
             status: TAILSCALE_DEVICE_KEY_STATUS.ACTIVE,
             remark,
@@ -425,6 +434,7 @@ export async function updateDeviceMeta(payload) {
     const expirySeconds = payload?.expirySeconds !== undefined
         ? normalizeExpirySeconds(payload.expirySeconds, existing.expirySeconds)
         : existing.expirySeconds;
+    const protectMachine = payload?.protectMachine !== undefined ? Boolean(payload.protectMachine) : Boolean(existing.protectMachine);
     const enabled = payload?.enabled !== undefined ? Boolean(payload.enabled) : existing.enabled;
 
     let nextStatus = existing.status;
@@ -443,6 +453,7 @@ export async function updateDeviceMeta(payload) {
         ephemeral,
         preauthorized,
         expirySeconds,
+        protectMachine,
         enabled,
         status: nextStatus,
         remark,
