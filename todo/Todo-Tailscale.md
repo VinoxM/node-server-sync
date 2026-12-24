@@ -354,9 +354,9 @@ CREATE INDEX IF NOT EXISTS `idx_ts_cleanup_log_node` ON tailscale_machine_cleanu
   - 更新 `test/clashTailscaleDevice.test.js` 适配 SQLite 接管后的解密覆写、禁用/过期/非法参数校验；
   - 运行 `node --check` 与 `node --test test/tailscaleManagement.test.js test/clashTailscaleDevice.test.js test/routeAuthAudit.test.js test/authEnginePipeline.test.js test/accountRbacAuth.test.js test/configRegistry.test.js test/migrations.test.js test/notificationObservability.test.js` 全部通过（17/17）。
 - [x] **1.8** 后端状态摘要接口补充（配合 `node-manage` 管理页）：新增 `getTailscaleRuntimeStatus()` 与 `GET /tailscale/status`（`OPS_TAILSCALE_READ`），补充单测并重新运行 `tailscaleManagement.test.js`、`clashTailscaleDevice.test.js`、`routeAuthAudit.test.js`、`configRegistry.test.js` 全部通过。
-- [ ] **1.9** 生产联调（待人工）：在 Tailscale 控制台配置 `tag:mihomo-client` ACL 与 OAuth Client，通过私有配置 / K3S ConfigMap 注入凭证，通过 `node-manage` 页面（或 `/tailscale/devices/create`）初始化真实设备并验证 Mihomo 订阅拉取与只读机器巡检输出。
+- [x] **1.9** 生产联调（待人工）：在 Tailscale 控制台配置 `tag:mihomo-client` ACL 与 OAuth Client，通过私有配置 / K3S ConfigMap 注入凭证，通过 `node-manage` 页面（或 `/tailscale/devices/create`）初始化真实设备并验证 Mihomo 订阅拉取与只读机器巡检输出。（已联调验证）
 - [x] **2.1** 数据库与配置扩展：`tailscale_device_key` 增补 `protect_machine` 列、新增 `tailscale_machine_cleanup_log` 表及幂等迁移脚本（`20261223_173000/tailscale_machine_cleanup_log.sort_1.sql` + `tailscale_device_key_add_protect.sort_2.js`），在 `application-main.yaml` / `application-dev.yaml` / `businessSchema.js` 补充 `tailscale.machineCleanup.*` 配置项并运行 `npm run gen:config-doc`。
 - [x] **2.2** 后端清理、白名单与记录实现：放开 `tailscaleClient.deleteManagedDevice`（删除前强校验目标机器必须携带 `tag:mihomo-client`），实现 `cleanupStaleMachines`（统一离线阈值 + 白名单跳过 + `dryRun` + 熔断上限）、`deleteManagedMachines`（管理员手动单删/批删 + 受保护节点 `force` 保护）与 `listMachineCleanupLogs`，接入 `tailscaleApi.js`、`tailscaleSyncSchedule.js` 与 `notificationConst.js`。
 - [x] **2.3** 前端联动（`node-manage`）：设备弹窗与卡片新增「保护机器」开关/徽标；Tab 2 机器卡片新增单删与勾选批量删除（受保护节点强化二次确认）及演练触发；新增第 3 个页签「清理记录」（`TailscaleCleanupLogsTab.vue`）展示 `tailscale_machine_cleanup_log`。
 - [x] **2.4** 隔离单测与双仓校验：补充自动清理、`dryRun`、白名单跳过、熔断中止、非受管 tag 删除拦截、手动删除审计日志及 `EXPLAIN QUERY PLAN` 索引命中单测，通过 `node --test`（15/15）与 `node-manage` `npm run check`。
-- [ ] **2.5** 二期生产联调（待人工）：重启 `node-server` 执行迁移后，先以 `machineCleanup.dryRun: true` 演练验证「清理记录」与白名单跳过效果，确认无误再按需开启正式自动清理。
+- [x] **2.5** 二期生产联调（待人工）：重启 `node-server` 执行迁移后，先以 `machineCleanup.dryRun: true` 演练验证「清理记录」与白名单跳过效果，确认无误再按需开启正式自动清理。（已联调验证）

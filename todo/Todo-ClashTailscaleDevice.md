@@ -1,6 +1,8 @@
 # `node-server` Clash Tailscale 多设备动态覆写设计方案
 
 > 本文档对应 `GET /clash/config.yml` 在 `type=tailscale` 场景下的多设备 `auth-key` / `hostname` 映射与动态覆写改造。
+>
+> **状态说明**：本方案的 `device-conf.yaml` 文件映射部分已由 [`todo/Todo-Tailscale.md`](./Todo-Tailscale.md)（SQLite `tailscale.db` 动态托管方案）彻底取代。
 
 ---
 
@@ -93,4 +95,4 @@ devices:
 - [x] **1.3** 更新 `clashService.js` 与 `clashApi.js`，接入 `device` 查询参数，`type=tailscale` 时强制要求传入合法 `device`（未传/非法/未命中一律返回 HTTP 400）。
 - [x] **1.4** 新增隔离单元测试 `test/clashTailscaleDevice.test.js`（使用临时目录，不触碰生产配置），覆盖：缺失 `device` 返回 400、字符串/对象设备覆写 `auth-key` 与 `hostname`、头部注释保留、扁平写法兼容、未配置/空值/多值数组/原型键/缺失映射文件返回 400、无 tailscale 节点返回 500 等场景。
 - [x] **1.5** 运行 `node --check` 与 `node --test test/clashTailscaleDevice.test.js test/routeAuthAudit.test.js` 确认全部通过。
-- [ ] **1.6** 生产环境配置联调：验证 `/mnt/data/.config/clash/tailscale/device-conf.yaml` 与真实客户端拉取。
+- [x] **1.6** ~~生产环境配置联调：验证 `/mnt/data/.config/clash/tailscale/device-conf.yaml` 与真实客户端拉取。~~（已废弃并由 [`todo/Todo-Tailscale.md`](./Todo-Tailscale.md) 的 SQLite 动态托管方案取代，相关联调已全部完成）
