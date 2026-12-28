@@ -55,8 +55,25 @@ export const biliveApi = {
 /** Bilive Record 录制器管理接口常量 */
 const BILIVE_RECORD_API = {
     GET_ALL_ROOMS: '/api/room',
-    GET_FILE_INFO: '/api/file'
+    GET_FILE_INFO: '/api/file',
+    ROOM_BASE: '/api/room'
 };
+
+const throwBiliveActionError = (message, code, status) => {
+    if (typeof globalThis.__throwMessage === 'function') {
+        globalThis.__throwMessage(message, code, status);
+    }
+    throw new Error(message);
+};
+
+/** 写操作失败时抛出结构化业务异常，避免静默成功 */
+function rejectActionError(ex) {
+    rejectError(ex);
+    if (ex instanceof AxiosError && ex.response?.status === 404) {
+        throwBiliveActionError('直播间不存在或已被移除。', -4, 404);
+    }
+    throwBiliveActionError('调用录播机服务失败，请稍后重试。', -1, 502);
+}
 
 const biliveRecordInstanceGetter = new GetterContextSubscribe('BiliveAuth', () => {
     const auth = __env.get('bilive.auth', {});
@@ -74,6 +91,12 @@ const biliveRecordCall = {
     post: (api, data = {}, headers = {}) => biliveRecordInstanceGetter.getValue().post(api, data, { headers }).then(resolveResponse).catch(rejectError)
 };
 
+/** 写操作调用器：失败时抛出结构化业务异常 */
+const biliveRecordActionCall = {
+    post: (api, data = {}, headers = {}) => biliveRecordInstanceGetter.getValue().post(api, data, { headers }).then(resolveResponse).catch(rejectActionError),
+    delete: (api, headers = {}) => biliveRecordInstanceGetter.getValue().delete(api, { headers }).then(resolveResponse).catch(rejectActionError)
+};
+
 /**
  * B站录制器 (Bilive-Live-Recorder) 本地/远程服务 API 客户端
  */
@@ -89,5 +112,57 @@ export const biliveRecordApi = {
      * @param {string} filePath - 相对文件路径
      * @returns {Promise<any>}
      */
-    getFilesInfo: async (filePath) => biliveRecordCall.get(BILIVE_RECORD_API.GET_FILE_INFO, { path: filePath })
+    getFilesInfo: async (filePath) => biliveRecordCall.get(BILIVE_RECORD_API.GET_FILE_INFO, { path: filePath }),
+
+    /**
+     * 手动开始录制指定直播间
+     * @param {string} objectId - 直播间 ObjectId
+     * @returns {Promise<any>}
+     */
+    startRoomRecord: async (objectId) => biliveRecordActionCall.post(`${BILIVE_RECORD_API.ROOM_BASE}/${encodeURIComponent(objectId)}/start`),
+
+    /**
+     * 停止指定直播间的录制
+     * @param {string} objectId - 直播间 ObjectId
+     * @returns {Promise<any>}
+     */
+    stopRoomRecord: async (objectId) => biliveRecordActionCall.post(`${BILIVE_RECORD_API.ROOM_BASE}/${encodeURIComponent(objectId)}/stop`),
+
+    /**
+     * 手动分段当前录制文件
+     * @param {string} objectId - 直播间 ObjectId
+     * @returns {Promise<any>}
+     */
+    splitRoomRecord: async (objectId) => biliveRecordActionCall.post(`${BILIVE_RECORD_API.ROOM_BASE}/${encodeURIComponent(objectId)}/split`),
+
+    /**
+     * 刷新直播间信息（标题/分区/状态等）
+     * @param {string} objectId - 直播间 ObjectId
+     * @returns {Promise<any>}
+     */
+    refreshRoomInfo: async (objectId) => biliveRecordActionCall.post(`${BILIVE_RECORD_API.ROOM_BASE}/${encodeURIComponent(objectId)}/refresh`),
+
+    /**
+     * 设置直播间自动录制开关（仅提交 autoRecord 单字段）
+     * @param {string} objectId - 直播间 ObjectId
+     * @param {boolean} autoRecord - 是否自动录制
+     * @returns {Promise<any>}
+     */
+    setRoomAutoRecord: async (objectId, autoRecord) =>
+        biliveRecordActionCall.post(`${BILIVE_RECORD_API.ROOM_BASE}/${encodeURIComponent(objectId)}/config`, { autoRecord }),
+
+    /**
+     * 添加直播间到监控列表
+     * @param {number} roomId - 直播间房间号
+     * @param {boolean} [autoRecord=true] - 是否自动录制
+     * @returns {Promise<any>}
+     */
+    addRoom: async (roomId, autoRecord = true) => biliveRecordActionCall.post(`${BILIVE_RECORD_API.ROOM_BASE}/`, { roomId, autoRecord }),
+
+    /**
+     * 从监控列表移除直播间
+     * @param {string} objectId - 直播间 ObjectId
+     * @returns {Promise<any>}
+     */
+    removeRoom: async (objectId) => biliveRecordActionCall.delete(`${BILIVE_RECORD_API.ROOM_BASE}/${encodeURIComponent(objectId)}`)
 };

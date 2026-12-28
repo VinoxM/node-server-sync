@@ -1,6 +1,6 @@
 import { defineRoutes } from '#utils/defineUtil.js';
 import apiMethodConst from '#constants/apiMethodConst.js';
-import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
+import { checkBodyKeyMatch, checkBodyKeysExists, checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
 import { saveWebhookEvent } from '#modules/media/service/mediaBiliveRecordService.js';
 import {
     closeReadyToEndStream, deleteStream, getBiliveRecordTags,
@@ -18,6 +18,29 @@ const needAuth = authManage(PERMISSION.MEDIA_MANAGE);
 
 /** 获取 B站直播录制模块通信秘钥 */
 const needSecret = () => 'mAou5820.media.bilive-record';
+
+const OBJECT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const checkObjectId = (/** @type {ApiRequest} */ req) => {
+    checkBodyKeysNotBlank(req, ['objectId']);
+    checkBodyKeyMatch(req, 'objectId', [OBJECT_ID_PATTERN]);
+};
+
+const checkAutoRecord = (/** @type {ApiRequest} */ req) => {
+    checkBodyKeysExists(req, ['autoRecord']);
+    if (typeof req.body['autoRecord'] !== 'boolean') {
+        __throwMessage('autoRecord must be a boolean.', -3, 400);
+    }
+};
+
+const checkRoomId = (/** @type {ApiRequest} */ req) => {
+    checkBodyKeysExists(req, ['roomId']);
+    if (!Number.isInteger(req.body['roomId']) || req.body['roomId'] <= 0) {
+        __throwMessage('roomId must be a positive integer.', -3, 400);
+    }
+};
+
+const resolveOperator = (/** @type {ApiRequest} */ req) => req.actor?.uid ?? req.userInfo?.id ?? '-';
 
 /**
  * B站直播录制与推流管理路由模块 (`/media/bilive/*`)
@@ -179,5 +202,113 @@ export default defineRoutes({
         method: POST,
         preCheck: (/** @type {ApiRequest} */ req) => checkBodyKeysNotBlank(req, ['streamId']),
         callback: (/** @type {ApiRequest} */ req) => stopAutoSync(req.body['streamId'])
+    },
+
+    /**
+     * 手动开始录制指定直播间
+     * 请求体参数：{ objectId: string }
+     */
+    '/record/room/start': {
+        method: POST,
+        preCheck: checkObjectId,
+        callback: (/** @type {ApiRequest} */ req) => {
+            const objectId = req.body['objectId'];
+            __log.info(`[Bilive Room Control] Start recording. objectId=${objectId}, operator=${resolveOperator(req)}`);
+            return biliveRecordApi.startRoomRecord(objectId);
+        }
+    },
+
+    /**
+     * 停止指定直播间的录制
+     * 请求体参数：{ objectId: string }
+     */
+    '/record/room/stop': {
+        method: POST,
+        preCheck: checkObjectId,
+        callback: (/** @type {ApiRequest} */ req) => {
+            const objectId = req.body['objectId'];
+            __log.info(`[Bilive Room Control] Stop recording. objectId=${objectId}, operator=${resolveOperator(req)}`);
+            return biliveRecordApi.stopRoomRecord(objectId);
+        }
+    },
+
+    /**
+     * 手动分段当前录制文件
+     * 请求体参数：{ objectId: string }
+     */
+    '/record/room/split': {
+        method: POST,
+        preCheck: checkObjectId,
+        callback: (/** @type {ApiRequest} */ req) => {
+            const objectId = req.body['objectId'];
+            __log.info(`[Bilive Room Control] Split recording. objectId=${objectId}, operator=${resolveOperator(req)}`);
+            return biliveRecordApi.splitRoomRecord(objectId);
+        }
+    },
+
+    /**
+     * 刷新直播间信息（标题/分区/状态等）
+     * 请求体参数：{ objectId: string }
+     */
+    '/record/room/refresh': {
+        method: POST,
+        preCheck: checkObjectId,
+        callback: (/** @type {ApiRequest} */ req) => {
+            const objectId = req.body['objectId'];
+            __log.info(`[Bilive Room Control] Refresh room info. objectId=${objectId}, operator=${resolveOperator(req)}`);
+            return biliveRecordApi.refreshRoomInfo(objectId);
+        }
+    },
+
+    /**
+     * 设置直播间自动录制开关（仅提交 autoRecord 单字段）
+     * 请求体参数：{ objectId: string, autoRecord: boolean }
+     */
+    '/record/room/setAutoRecord': {
+        method: POST,
+        preCheck: (/** @type {ApiRequest} */ req) => {
+            checkObjectId(req);
+            checkAutoRecord(req);
+        },
+        callback: (/** @type {ApiRequest} */ req) => {
+            const objectId = req.body['objectId'];
+            const autoRecord = req.body['autoRecord'];
+            __log.info(`[Bilive Room Control] Set autoRecord=${autoRecord}. objectId=${objectId}, operator=${resolveOperator(req)}`);
+            return biliveRecordApi.setRoomAutoRecord(objectId, autoRecord);
+        }
+    },
+
+    /**
+     * 添加直播间到监控列表
+     * 请求体参数：{ roomId: number, autoRecord?: boolean }
+     */
+    '/record/room/add': {
+        method: POST,
+        preCheck: (/** @type {ApiRequest} */ req) => {
+            checkRoomId(req);
+            if (req.body['autoRecord'] !== undefined && typeof req.body['autoRecord'] !== 'boolean') {
+                __throwMessage('autoRecord must be a boolean.', -3, 400);
+            }
+        },
+        callback: (/** @type {ApiRequest} */ req) => {
+            const roomId = req.body['roomId'];
+            const autoRecord = req.body['autoRecord'] ?? true;
+            __log.info(`[Bilive Room Control] Add room. roomId=${roomId}, autoRecord=${autoRecord}, operator=${resolveOperator(req)}`);
+            return biliveRecordApi.addRoom(roomId, autoRecord);
+        }
+    },
+
+    /**
+     * 从监控列表移除直播间
+     * 请求体参数：{ objectId: string }
+     */
+    '/record/room/delete': {
+        method: POST,
+        preCheck: checkObjectId,
+        callback: (/** @type {ApiRequest} */ req) => {
+            const objectId = req.body['objectId'];
+            __log.info(`[Bilive Room Control] Delete room. objectId=${objectId}, operator=${resolveOperator(req)}`);
+            return biliveRecordApi.removeRoom(objectId);
+        }
     }
 });
