@@ -20,4 +20,4 @@
 - [x] `src/api/routes/media/manage/storageManageApi.js`：`/multiStatus` 返回的每个 source 增加 `retrying` 字段。
 - [x] 校验：
   - [x] `node --check` 校验 `mediaMinioStateService.js`、`storageManageApi.js` 通过。
-  - [ ] 联调验证：FAILED 源自动重试期间前端持续轮询并同步状态，重试耗尽后停止轮询。
+  - [x] 联调验证：FAILED 源自动重试期间前端持续轮询并同步状态，重试耗尽后停止轮询。
