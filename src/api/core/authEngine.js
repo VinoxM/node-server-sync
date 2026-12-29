@@ -3,10 +3,10 @@ import { API_TOKEN_PREFIX } from '#modules/account/constants/apiTokenConst.js';
 import { hasAllPermissions, hasAnyRole, normalizePermissionRequirement } from '#modules/account/utils/rbacUtil.js';
 import { resolveUserAccess } from '#modules/account/service/rbacService.js';
 import { verifyApiToken } from '#modules/account/service/apiTokenService.js';
-import { touchDeviceActiveTime } from '#modules/account/service/userDeviceService.js';
+import { resolveTouchDeviceId, touchDeviceActiveTime } from '#modules/account/service/userDeviceService.js';
 import { decodeAuthorization } from '#modules/authorization/authorizationService.js';
 import { AUTH_TICKET_PURPOSE, consumeAuthTicket } from '#modules/authorization/authTicketService.js';
-import { getRequestHost, getRequestRealIp } from '#utils/requestUtil.js';
+import { getRequestDeviceId, getRequestHost, getRequestRealIp } from '#utils/requestUtil.js';
 
 const REGISTERED_PERMISSION_SET = new Set(ALL_PERMISSION_CODES);
 
@@ -308,11 +308,18 @@ export async function resolveRequestActor(req, { optional = false, touchDevice =
         req.authTicket = ticketMeta;
     }
 
-    if (touchDevice && enrichedUserInfo.deviceId) {
-        touchDeviceActiveTime(enrichedUserInfo.id, enrichedUserInfo.deviceId, {
-            clientId: enrichedUserInfo.clientId,
-            loginIp: getRequestRealIp(req)
-        });
+    if (touchDevice) {
+        const deviceId = await resolveTouchDeviceId(
+            enrichedUserInfo.id,
+            enrichedUserInfo.deviceId,
+            getRequestDeviceId(req)
+        );
+        if (deviceId) {
+            touchDeviceActiveTime(enrichedUserInfo.id, deviceId, {
+                clientId: enrichedUserInfo.clientId,
+                loginIp: getRequestRealIp(req)
+            });
+        }
     }
 
     return createActor({ type: 'user', userInfo: enrichedUserInfo });
@@ -741,11 +748,18 @@ export class AuthEngine {
             }
         }
 
-        if (options.touchDevice !== false && actor.deviceId) {
-            touchDeviceActiveTime(actor.uid, actor.deviceId, {
-                clientId: actor.clientId,
-                loginIp: authReqCtx.realIp
-            });
+        if (options.touchDevice !== false && actor.isUser) {
+            const deviceId = await resolveTouchDeviceId(
+                actor.uid,
+                actor.deviceId,
+                getRequestDeviceId(req)
+            );
+            if (deviceId) {
+                touchDeviceActiveTime(actor.uid, deviceId, {
+                    clientId: actor.clientId,
+                    loginIp: authReqCtx.realIp
+                });
+            }
         }
 
         return actor;

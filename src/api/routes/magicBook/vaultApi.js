@@ -4,6 +4,7 @@ import { checkBodyKeysNotBlank } from '#utils/preCheckUtil.js';
 import { NEED_AUTH_CLIENT } from '#common/constants/authorizationConst.js';
 import { authAuthenticated } from '#modules/account/utils/authPolicyUtil.js';
 import vaultService from '#modules/magicBook/service/vaultService.js';
+import { getRequestRealIp } from '#utils/requestUtil.js';
 
 const { GET, POST, PUT } = apiMethodConst;
 const needAuth = authAuthenticated([NEED_AUTH_CLIENT.MAGIC_BOOK]);
@@ -116,7 +117,12 @@ export default defineRoutes({
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             const deviceId = req.body.device_id || req.body.deviceId;
-            return vaultService.importEntries(uid, deviceId, req.body);
+            return vaultService.importEntries(uid, deviceId, req.body, {
+                touchMeta: {
+                    clientId: req.userInfo?.clientId || null,
+                    loginIp: getRequestRealIp(req)
+                }
+            });
         }
     }
 });

@@ -7,6 +7,7 @@ import {
     revokeUserSession
 } from '#modules/authorization/authorizationService.js';
 import { disconnectNotificationStreams } from '#modules/notification/service/notificationService.js';
+import { isValidDeviceId } from '#utils/requestUtil.js';
 import userDeviceRep from '../repository/userDeviceRep.js';
 
 const MAX_DEVICE_NAME_LEN = 100;
@@ -169,7 +170,27 @@ export async function assertDeviceAuthorized(uid, deviceId) {
 }
 
 /**
+ * 解析用于刷新设备活跃时间的设备标识
+ * - 优先使用身份载荷（JWT）中的 deviceId；
+ * - 当载荷缺失 deviceId（旧版 Token）时，回退请求头 `device-id`，并校验其必须命中该用户的已登记设备白名单。
+ * @param {number} uid
+ * @param {string | null | undefined} actorDeviceId
+ * @param {string} [headerDeviceId='']
+ * @returns {Promise<string>}
+ */
+export async function resolveTouchDeviceId(uid, actorDeviceId, headerDeviceId = '') {
+    const preferred = typeof actorDeviceId === 'string' ? actorDeviceId.trim() : '';
+    if (preferred) return preferred;
+    const header = typeof headerDeviceId === 'string' ? headerDeviceId.trim() : '';
+    if (!uid || !header || !isValidDeviceId(header)) return '';
+    const res = await userDeviceRep.selectByUidAndDeviceId(uid, header);
+    const rows = Array.isArray(res?.data) ? res.data : [];
+    return rows.length > 0 ? (rows[0].deviceId || header) : '';
+}
+
+/**
  * 带内存节流的设备活跃时间刷新（避免高频同步或每次 API 请求放大 SQLite 写入）
+ * 注意：节流表为进程内 Map（多实例下各实例独立刷新，结果等价；服务重启后自动重建）。
  */
 export async function touchDeviceActiveTime(uid, deviceId, { clientId = null, loginIp = null, force = false } = {}) {
     if (!uid || !deviceId) return;
@@ -180,7 +201,10 @@ export async function touchDeviceActiveTime(uid, deviceId, { clientId = null, lo
         return;
     }
     lastTouchedMap.set(key, now);
-    await userDeviceRep.updateActiveTime(uid, deviceId, { clientId, loginIp }).catch((err) => {
+    const cleanIp = typeof loginIp === 'string' && loginIp.trim() && loginIp.trim().toLowerCase() !== 'unknown'
+        ? loginIp.trim().slice(0, 64)
+        : null;
+    await userDeviceRep.updateActiveTime(uid, deviceId, { clientId, loginIp: cleanIp }).catch((err) => {
         __log?.warn?.(`[UserDevice] Failed to touch active time for ${deviceId}:`, err?.message || err);
     });
 }
@@ -394,8 +418,11 @@ export async function listUnifiedUserSessions(uid, currentHash = '') {
             issuedAt: s.issuedAt,
             expiresAt: s.expiresAt,
             lastActiveAt: s.lastActiveAt || dev?.lastActiveTime || s.issuedAt,
-            loginIp: s.loginIp || dev?.lastLoginIp || null,
-            userAgent: s.userAgent || dev?.lastUserAgent || null
+            // 展示最近活跃 IP：优先设备表实时刷新的 last_login_ip，设备记录缺失时回退 JWT 登录时 IP
+            loginIp: dev?.lastLoginIp || s.loginIp || null,
+            // 保留登录时 IP 作为独立审计字段（JWT 签发后不可变）
+            issuedIp: s.loginIp || null,
+            userAgent: dev?.lastUserAgent || s.userAgent || null
         });
     }
 
@@ -422,6 +449,7 @@ export async function listUnifiedUserSessions(uid, currentHash = '') {
             expiresAt: null,
             lastActiveAt: dev.lastActiveTime || dev.createTime || null,
             loginIp: dev.lastLoginIp || null,
+            issuedIp: null,
             userAgent: dev.lastUserAgent || null
         });
     }

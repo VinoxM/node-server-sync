@@ -98,7 +98,7 @@ export const pullChanges = async (uid, cursor = 0, limit = SYNC_PULL_LIMIT.DEFAU
  * @param {number} uid - 用户 ID
  * @param {string} deviceId - 设备标识
  * @param {Array<object>} changes - 变更集合
- * @param {{ allowedEntityTypes?: ReadonlyArray<string>|null }} [options={}] - 可选权限与过滤选项
+ * @param {{ allowedEntityTypes?: ReadonlyArray<string>|null, touchMeta?: { clientId?: string|null, loginIp?: string|null } }} [options={}] - 可选权限、过滤与设备活跃刷新元信息
  */
 export const pushChanges = async (uid, deviceId, changes = [], options = {}) => {
     __isBlank(deviceId) && __throwMessage('Device id is required.', -1, 400);
@@ -323,8 +323,8 @@ export const pushChanges = async (uid, deviceId, changes = [], options = {}) => 
             rejected: rejectedList
         };
     }, null, dbName).then(async (result) => {
-        // 4. 事务提交后独立刷新 account.db 中的设备活跃时间（避免跨库事务）
-        await touchDeviceActiveTime(uid, deviceId);
+        // 4. 事务提交后独立刷新 account.db 中的设备活跃时间与最近活跃 IP（避免跨库事务）
+        await touchDeviceActiveTime(uid, deviceId, options?.touchMeta || {});
         return result;
     });
 };

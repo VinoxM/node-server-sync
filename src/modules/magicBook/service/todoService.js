@@ -368,8 +368,9 @@ export const getTodoSnapshot = async (uid, params = {}) => {
  * @param {number} uid
  * @param {string} deviceId
  * @param {{ tabs?: Array<object>, items?: Array<object> }} [body={}]
+ * @param {{ touchMeta?: { clientId?: string|null, loginIp?: string|null } }} [options={}]
  */
-export const importTodoBatch = async (uid, deviceId, body = {}) => {
+export const importTodoBatch = async (uid, deviceId, body = {}, options = {}) => {
     __isBlank(deviceId) && __throwMessage('Device id is required.', -1, 400);
 
     await assertDeviceAuthorized(uid, deviceId);
@@ -443,7 +444,7 @@ export const importTodoBatch = async (uid, deviceId, body = {}) => {
             rejected
         };
     }, null, dbName).then(async (result) => {
-        await touchDeviceActiveTime(uid, deviceId);
+        await touchDeviceActiveTime(uid, deviceId, options?.touchMeta || {});
         return result;
     });
 };

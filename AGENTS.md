@@ -15,6 +15,7 @@
 3. **文档目录与命名规范**：
    - 统一存放在根目录 `todo/` 下，按单一功能拆分命名为 `todo/Todo-{Feature}.md`（PascalCase，如 `todo/Todo-Schedule.md`、`todo/Todo-MediaPlayHistory.md`），不把多个不相关功能堆入同一个大文件；
    - 跨仓库联调功能需在各自项目的 `todo/` 目录维护本端设计与清单，并互相引用对应文档路径；
+   - **每篇 `todo/*.md` 文首（标题下方）必须记录时间节点信息**：至少包含 `创建时间` 与 `最后更新` 日期（格式 `YYYY-MM-DD`）；
    - `todo/` 与 `*.md` 已配置在 `.dockerignore` 中，不会打入生产镜像。
 4. **实施闭环与历史留档**：
    - 功能实施并完成验证后，**必须回填更新**对应 `todo/Todo-{Feature}.md` 中的 Checklist，明确区分已完成自动验证（`[x]`）与待联调项（`[ ]`），作为项目变更历史留档。

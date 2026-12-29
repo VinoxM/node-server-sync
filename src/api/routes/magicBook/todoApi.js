@@ -5,6 +5,7 @@ import { MAGIC_BOOK_ALL_CLIENTS } from '#common/constants/authorizationConst.js'
 import { PERMISSION } from '#modules/account/constants/permissionConst.js';
 import { authPermission } from '#modules/account/utils/authPolicyUtil.js';
 import todoService from '#modules/magicBook/service/todoService.js';
+import { getRequestRealIp } from '#utils/requestUtil.js';
 
 const { POST } = apiMethodConst;
 const needSecret = () => 'mAou5820.magic-book';
@@ -42,7 +43,12 @@ export default defineRoutes({
         callback: async (/** @type {ApiRequest} */ req) => {
             const uid = req.userInfo?.id;
             const deviceId = req.body.device_id || req.body.deviceId;
-            return todoService.importTodoBatch(uid, deviceId, req.body);
+            return todoService.importTodoBatch(uid, deviceId, req.body, {
+                touchMeta: {
+                    clientId: req.userInfo?.clientId || null,
+                    loginIp: getRequestRealIp(req)
+                }
+            });
         }
     }
 });

@@ -400,8 +400,9 @@ export default {
      * @param {number} uid
      * @param {string} deviceId
      * @param {object} payload
+     * @param {{ touchMeta?: { clientId?: string|null, loginIp?: string|null } }} [options={}]
      */
-    importEntries: async (uid, deviceId, payload = {}) => {
+    importEntries: async (uid, deviceId, payload = {}, options = {}) => {
         __isBlank(deviceId) && __throwMessage('device_id is required.', -1, 400);
 
         const entries = payload.entries;
@@ -502,7 +503,7 @@ export default {
 
             return { ok: true, imported: entries.length };
         }, null, dbName).then(async (result) => {
-            await touchDeviceActiveTime(uid, deviceId);
+            await touchDeviceActiveTime(uid, deviceId, options?.touchMeta || {});
             return result;
         });
     }

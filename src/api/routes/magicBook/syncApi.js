@@ -5,6 +5,7 @@ import { MAGIC_BOOK_ALL_CLIENTS, NEED_AUTH_CLIENT } from '#common/constants/auth
 import { authAuthenticated } from '#modules/account/utils/authPolicyUtil.js';
 import { TODO_SYNC_ENTITY_TYPES } from '#modules/magicBook/constants/magicBookConst.js';
 import { getBaselineSnapshot, pullChanges, pushChanges } from '#modules/magicBook/service/syncService.js';
+import { getRequestRealIp } from '#utils/requestUtil.js';
 
 const { POST } = apiMethodConst;
 const needAuthMagicBookAll = authAuthenticated(MAGIC_BOOK_ALL_CLIENTS);
@@ -62,7 +63,13 @@ export default defineRoutes({
             const uid = req.userInfo?.id;
             const { device_id, changes } = req.body;
             const allowedEntityTypes = resolveAllowedEntityTypes(req);
-            return pushChanges(uid, device_id, changes, { allowedEntityTypes });
+            return pushChanges(uid, device_id, changes, {
+                allowedEntityTypes,
+                touchMeta: {
+                    clientId: req.userInfo?.clientId || null,
+                    loginIp: getRequestRealIp(req)
+                }
+            });
         }
     },
 
