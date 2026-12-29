@@ -312,10 +312,13 @@ sqlite:
           CREATE INDEX `idx_video_unique` ON videos(`unique_id`);
           CREATE INDEX `idx_video_author` ON videos(`author_id`);
           CREATE INDEX `idx_video_upload_time` ON videos(`upload_time`);
+          CREATE INDEX `idx_video_create_time` ON videos(`create_time`);
           CREATE INDEX `idx_video_total_size` ON videos(`total_size`);
           CREATE INDEX `idx_videos_cat_upload` ON videos(`category_id`, `upload_time` DESC);
+          CREATE INDEX `idx_videos_cat_create` ON videos(`category_id`, `create_time` DESC, `id` DESC);
           CREATE INDEX `idx_videos_cat_size` ON videos(`category_id`, `total_size` DESC);
           CREATE INDEX `idx_videos_cat_author_upload` ON videos(`category_id`, `author_id`, `upload_time` DESC);
+          CREATE INDEX `idx_videos_cat_author_create` ON videos(`category_id`, `author_id`, `create_time` DESC, `id` DESC);
       - tableName: categories
         DDL: |
           CREATE TABLE categories (

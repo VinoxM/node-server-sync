@@ -224,16 +224,22 @@ export default {
      * @param {number} [pageSize] - 每页条数
      * @param {boolean} [needTotalSize=false] - 是否返回存储大小字段
      * @param {number} [userId] - 当前登录用户 ID（用于计算收藏状态）
-     * @param {{ type?: 'totalSize'|'uploadTime', asc?: boolean }} [orderBy] - 排序配置
+     * @param {{ type?: 'totalSize'|'uploadTime'|'createTime', asc?: boolean }} [orderBy] - 排序配置
      * @returns {Promise<QueryResult<{ id: number, uniqueId: string, title: string, authorId: number, categoryId: number, uploadTime: string, status: number, createTime: string, totalSize?: string, category: string, author: string, cover: string, favorites?: number }>>}
      */
     selectForSearch: (isInside, title, categoryId, authorId, tagIds, status, pageNum, pageSize, needTotalSize = false, userId, orderBy) => {
         function searchOrderBy(tbName, needTotalSize, orderBy) {
+            const direction = orderBy?.asc ? 'ASC' : 'DESC';
+            let column = 'upload_time';
+            let tieBreaker = '';
             if (needTotalSize && orderBy?.type === 'totalSize') {
-                return `ORDER BY ${tbName}.total_size ` + (orderBy?.asc ? 'ASC' : 'DESC');
-            } else {
-                return `ORDER BY ${tbName}.upload_time ` + (orderBy?.asc ? 'ASC' : 'DESC');
+                column = 'total_size';
+            } else if (orderBy?.type === 'createTime') {
+                column = 'create_time';
+                // create_time 由入库时间写入，批量创建时可能相同，追加 id 保证分页顺序稳定
+                tieBreaker = `, ${tbName}.id ${direction}`;
             }
+            return `ORDER BY ${tbName}.${column} ${direction}${tieBreaker}`;
         }
         let sqlConcat = [];
         let params = [];

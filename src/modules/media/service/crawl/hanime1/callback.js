@@ -107,6 +107,21 @@ export async function getDownload() {
     }
     let result = null
     const title = document.querySelector("h3")?.textContent || '';
+    const uploadDate = (document.querySelector(".mobile-padding p")?.textContent || '').match(/\\b\\d{4}-\\d{2}-\\d{2}\\b/)?.[0];
+    let uploadTime = null
+    if (uploadDate) {
+        const [year, month, day] = uploadDate.split('-').map(Number);
+        const now = new Date();
+        uploadTime = new Date(
+            year,
+            month - 1,
+            day,
+            now.getHours(),
+            now.getMinutes(),
+            now.getSeconds(),
+            now.getMilliseconds()
+        ).toString();
+    }
     const firstLinksPerTable = Array.from(document.querySelectorAll("table.download-table"))
         .map(pickHighestQualityLink)
         .filter(Boolean);
@@ -115,7 +130,8 @@ export async function getDownload() {
         result = {
             title: title || firstLinksPerTable[0].download || '',
             href: firstLinksPerTable.map(elem => ({ url: elem.href || elem.getAttribute("data-url") || '', title: elem.download || '' })).filter(Boolean),
-            cover: img.src ?? ''
+            cover: img.src ?? '',
+            uploadTime
         }
     }
     return result

@@ -57,12 +57,13 @@ export async function flushHanime1() {
             const { title, cover } = download;
             const downloadHref = Array.isArray(download.href) ? download.href : [{ url: download.href, title: download.title }];
             const tags = await crawlerBrowser.openURL(href, getTags);
+            const uploadTime = download.uploadTime ? new Date(download.uploadTime) : new Date();
             const pushObj = {
                 uniqueId: id,
                 title: title.replace(`[${author}]`, "").trim(),
                 category: CATEGORY,
                 author,
-                uploadTime: new Date(),
+                uploadTime,
                 tags,
                 source: downloadHref.map(({ url, title }) => ({ url, title: title?.replace(`[${author}]`, "").trim() || '' })),
                 cover,

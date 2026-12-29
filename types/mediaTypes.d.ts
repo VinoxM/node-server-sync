@@ -46,7 +46,7 @@ export interface MediaSearchOptions {
   needTotalSize?: boolean;
   /** 排序规则配置 */
   orderBy?: {
-    type?: 'totalSize' | 'uploadTime';
+    type?: 'totalSize' | 'uploadTime' | 'createTime';
     asc?: boolean;
   };
 }
