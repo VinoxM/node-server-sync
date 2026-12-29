@@ -49,6 +49,7 @@ export async function flushHanime1() {
         if (!info) continue;
         const { urlList, author, playlist } = info;
         for (const { href, id } of urlList) {
+            if (toSave.has(id)) continue;
             const { canAdd } = await checkVideoCanAdd({ category: CATEGORY, author, uniqueId: id });
             if (!canAdd) continue;
             const downloadUrl = href.replaceAll(/watch/g, 'download')
