@@ -145,6 +145,24 @@ export async function listPendingMinioRetries() {
     return await retryStore.listPending();
 }
 
+/**
+ * 批量查询指定 MinIO 资源是否存在待执行的自动重试排期
+ * @param {number[]} minioIds - MinIO 资源 ID 列表
+ * @returns {Promise<Set<number>>} 存在待执行排期（dueAt 非空）的资源 ID 集合
+ */
+export async function selectPendingRetryMinioIds(minioIds) {
+    if (__isEmptyArray(minioIds)) return new Set();
+    const pending = await listPendingMinioRetries();
+    const targetIds = new Set(minioIds.map(Number));
+    const result = new Set();
+    for (const record of pending || []) {
+        if (record.dueAt === null || record.dueAt === undefined) continue;
+        const id = Number(record.minioId);
+        if (targetIds.has(id)) result.add(id);
+    }
+    return result;
+}
+
 /** @type {Map<number, NodeJS.Timeout>} 已排期的重试定时器（资源 ID -> 定时器） */
 const pendingRetryTimers = new Map();
 

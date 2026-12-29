@@ -8,6 +8,7 @@ import {
     searchMinio, updateMinioOriginUri, updateMinioTitleAndSort
 } from '#modules/media/service/mediaMinioService.js';
 import { getTaskInfoAndDownloadStatus, removeTask } from '#modules/media/service/mediaTaskService.js';
+import { selectPendingRetryMinioIds } from '#modules/media/service/minio/mediaMinioStateService.js';
 import videosRep from '#modules/media/repository/videosRep.js';
 import videoMinioRep from '#modules/media/repository/videoMinioRep.js';
 import { allowLanCIDR as allowCIDR } from '#constants/allowHostsConst.js';
@@ -119,9 +120,14 @@ export default defineRoutes({
             const { videoId, taskIds = [], sourceIds = [] } = req.body;
             await ensureVideoAccess(req, videoId, [NEED_AUTH_CLIENT.MANAGE]);
             const result = { tasks: {}, sources: {}, videoStatus: null, videoTotalSize: null };
+            const pendingRetryIds = await selectPendingRetryMinioIds(sourceIds);
             await Promise.all([
                 videosRep.selectOne(videoId).then(video => { result.videoStatus = video?.status ?? null; result.videoTotalSize = video?.totalSize ?? null; }),
-                videoMinioRep.selectByMinioIds(sourceIds).then(({ data }) => data?.forEach(d => result.sources[d.id] = { status: d.status, size: d.objectSize })),
+                videoMinioRep.selectByMinioIds(sourceIds).then(({ data }) => data?.forEach(d => result.sources[d.id] = {
+                    status: d.status,
+                    size: d.objectSize,
+                    retrying: pendingRetryIds.has(Number(d.id))
+                })),
                 getTaskInfoAndDownloadStatus(taskIds).then(r => result.tasks = r)
             ]);
             return result;
