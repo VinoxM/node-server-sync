@@ -2,7 +2,7 @@
 
 > **创建时间**：2026-12-29  
 > **最后更新**：2026-12-29  
-> **文档状态**：已实施（单测通过，`vsc-magic-book-todo` 实机联调待验证）  
+> **文档状态**：已完成（单测与实机联调验证均通过）  
 >
 > 本文档记录 `vsc-magic-book-todo`（及所有业务客户端）调用同步接口后，`node-account` 设备会话页面 IP 不更新的根因分析与修复待办。  
 > 结论：**异步刷新链路落库不完整 + 展示合并优先级错误**；同时明确 **IP 不参与鉴权**（`decodeAuthorization` 保持现状，不做 IP 强校验），仅作为审计/展示字段。
@@ -136,7 +136,7 @@
 
 ### Phase 5: 测试与联调
 - [x] **5.1** `node-server` 补充 `unifiedDeviceAuth` 与 `magicBookTodoVscode` 单测（合并优先级、同步刷新 IP、旧 Token 回退、`Unknown` 不覆盖），已通过。
-- [ ] **5.2** `vsc-magic-book-todo` 换 IP 后触发同步联调验证（待实机/环境联调）。
+- [x] **5.2** `vsc-magic-book-todo` 换 IP 后触发同步联调验证（用户已于 2026-12-29 实机验证符合预期）。
 - [x] **5.3** 安全回归：`device-id` 篡改仍 401（现有用例通过）；`decodeAuthorization` 未引入 IP 校验；`x-forwarded-for` 可信代理前提说明见上方方案。
 
 ---
@@ -181,5 +181,5 @@
   - `test/accountPortalApi.test.js`、`test/authEnginePipeline.test.js`、`test/httpPatAuth.test.js`、`test/magicBookDeviceSession.test.js`
 - `node-account`：`npm test`（15/15）与 `npm run check`（vite build）通过。
 
-### 3. 待联调项
-- `vsc-magic-book-todo` 实机更换出口 IP 后触发同步，确认 `node-account` `/sessions` 页面 IP 按 60s 节流窗口刷新，且「登录 IP」审计信息仍保留。
+### 3. 联调验证结果
+- **2026-12-29** 用户实机验证通过：`vsc-magic-book-todo` 触发同步后，`node-account` `/sessions` 页面设备 IP 按预期刷新，且「登录 IP」审计信息保留，行为符合设计预期。
