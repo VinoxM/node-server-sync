@@ -3,7 +3,7 @@
 > 创建时间: 2026-12-29
 > 最后更新: 2026-12-29
 >
-> 配合前端记录见 `node-manage/todo/Todo-VideoCreateTimeSort.md`。
+> 配合前端记录见 `node-manage/todo/Todo-VideoCreateTimeSort.md`、`node-media/todo/Todo-VideoSortByTime.md`。
 
 ---
 
@@ -24,4 +24,5 @@
 - [x] 校验：
   - [x] `node --check src/modules/media/repository/videosRep.js` 通过。
   - [x] 临时 SQLite 库验证迁移 SQL 与 `EXPLAIN QUERY PLAN`，`create_time` 升/降序均命中索引。
-  - [ ] 与 `node-manage` `VideoManager` 页面联调验证排序结果与分页稳定性。
+  - [x] 与 `node-manage` `VideoManager` 页面联调验证排序结果与分页稳定性。
+  - [x] 与 `node-media` 播放列表页联调验证上传时间/创建时间排序。
