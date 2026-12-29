@@ -12,7 +12,7 @@ export function getCanAdd() {
             author = author.split('•')[0].trim();
             author = author.replaceAll(fileRenameRegex, '');
             const href = elem.querySelector('a.video-link')?.href ?? elem.href ?? '';
-            const uniqueId = /.*\\?v=([0-9]+)?/.exec(href)?.[1] || '';
+            const uniqueId = /.*\?v=([0-9]+)?/.exec(href)?.[1] || '';
             const res = { author, uniqueId };
             map.set(uniqueId, res);
         }
@@ -60,7 +60,7 @@ export function getInfo(skipInside = false, skipDance = false, current = false) 
     Array.from(document.querySelectorAll(current ? "#playlist-scroll>div.videos-scroll" : "#playlist-scroll>div")).reverse().forEach(div => {
         // 取出播放列表各项的链接、标题
         const href = div.querySelector("div.thumb-container>a")?.attributes.getNamedItem("href").value || ''
-        const id = /.*\\?v=([0-9]+)?/.exec(href)?.[1] || ''
+        const id = /.*\?v=([0-9]+)?/.exec(href)?.[1] || ''
         const title = titleHandler.reduce((t, fn) => fn(t), div.querySelector("h4.video-title>a")?.textContent || '')
         if (href && urlMatches.every(f => f({ href, title }))) {
             urls.push({ href, title, id })
@@ -107,7 +107,7 @@ export async function getDownload() {
     }
     let result = null
     const title = document.querySelector("h3")?.textContent || '';
-    const uploadDate = (document.querySelector(".mobile-padding p")?.textContent || '').match(/\\b\\d{4}-\\d{2}-\\d{2}\\b/)?.[0];
+    const uploadDate = (document.querySelector(".mobile-padding p")?.textContent || '').match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
     let uploadTime = null
     if (uploadDate) {
         const [year, month, day] = uploadDate.split('-').map(Number);
