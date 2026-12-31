@@ -240,9 +240,13 @@ BGE-M3 向量嵌入、Sakura 日中翻译与 Qwen 通用大模型下游服务地
 | `crawl.browser.idleTimeout` | `number<ms>` | `300000` | 是 | 否 | 爬虫浏览器空闲自动回收超时（毫秒） |
 | `crawl.browser.proxy` | `string` | — | 是 | 否 | 爬虫浏览器代理地址 |
 | `crawl.browser.args` | `string[]` | `[]` | 是 | 否 | Chromium 额外启动参数 |
+| `crawl.browser.blockResources` | `string[]` | `["image","font","media"]` | 是 | 否 | 要拦截阻断的资源类型列表（仅建议 image/font/media，script/document/xhr 等会被强制忽略） |
 | `crawl.hanime1.skipInside` | `boolean` | `false` | 是 | 否 | 抓取时是否跳过里区内容 |
 | `crawl.hanime1.skipDance` | `boolean` | `false` | 是 | 否 | 抓取时是否跳过 Dance 分区 |
-| `crawl.hanime1.ignoreAuthorExists` | `boolean` | `false` | 是 | 否 | 是否忽略已存在作者过滤继续抓取 |
+| `crawl.hanime1.ignoreAuthorExists` | `boolean` | `false` | 是 | 否 | 是否忽略作者存在性判断：false=仅抓取作者已存在的视频；true=不限作者是否已存在 |
+| `crawl.hanime1.concurrency` | `number` | `2` | 是 | 否 | 爬取并发度（建议 1~3，过高易触发 Cloudflare 限流） |
+| `crawl.hanime1.saveBatchSize` | `number` | `5` | 是 | 否 | 增量入库批次大小（抓到指定数量即先入库，不再等全部抓完） |
+| `crawl.hanime1.maxDurationMs` | `number<ms>` | `0` | 是 | 否 | 单次抓取最长运行时长（毫秒，0 表示不限制；超时后自动中止并保留已抓数据） |
 | `crawl.hanime1.flushPath` | `string[]` | `[]` | 是 | 否 | 定时增量抓取的目标页面路径列表 |
 | `statistics.scanOptions` | `StorageScanOption[]` | `[]` | 是 | 否 | MinIO 存储统计扫描的数据库与表/列配置清单 |
 | `statistics.bucketUsage.statQueryBatch` | `number` | `10` | 是 | 否 | 并发查询 MinIO 对象 Stat 的批次大小 |

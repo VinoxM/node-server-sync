@@ -10,6 +10,7 @@ export default defineScheduleJob({
     jobName: "Media Crawl",
     defaultCron: "0 14 0/2 * * *",
     ignoreOutput: true,
+    abortable: true,
     meta: {
         title: "媒体源定时爬虫",
         description: "定时抓取外部媒体源最新内容并同步入库",
@@ -18,7 +19,7 @@ export default defineScheduleJob({
         order: 20,
         triggerNotice: "手动触发将立即发起远程抓取，请注意频率"
     },
-    jobCallback: async () => {
-        await flushHanime1();
+    jobCallback: async (signal) => {
+        await flushHanime1(signal);
     }
 });

@@ -512,6 +512,12 @@ export default defineConfigSection({
             description: 'Chromium 额外启动参数',
             hotReload: true
         },
+        'crawl.browser.blockResources': {
+            schema: z.array(z.string().min(1)).default(['image', 'font', 'media']),
+            typeLabel: 'string[]',
+            description: '要拦截阻断的资源类型列表（仅建议 image/font/media，script/document/xhr 等会被强制忽略）',
+            hotReload: true
+        },
         'crawl.hanime1.skipInside': {
             schema: z.boolean().default(false),
             typeLabel: 'boolean',
@@ -527,7 +533,25 @@ export default defineConfigSection({
         'crawl.hanime1.ignoreAuthorExists': {
             schema: z.boolean().default(false),
             typeLabel: 'boolean',
-            description: '是否忽略已存在作者过滤继续抓取',
+            description: '是否忽略作者存在性判断：false=仅抓取作者已存在的视频；true=不限作者是否已存在',
+            hotReload: true
+        },
+        'crawl.hanime1.concurrency': {
+            schema: z.number().int().min(1).max(5).default(2),
+            typeLabel: 'number',
+            description: '爬取并发度（建议 1~3，过高易触发 Cloudflare 限流）',
+            hotReload: true
+        },
+        'crawl.hanime1.saveBatchSize': {
+            schema: z.number().int().min(1).default(5),
+            typeLabel: 'number',
+            description: '增量入库批次大小（抓到指定数量即先入库，不再等全部抓完）',
+            hotReload: true
+        },
+        'crawl.hanime1.maxDurationMs': {
+            schema: z.number().int().min(0).default(0),
+            typeLabel: 'number<ms>',
+            description: '单次抓取最长运行时长（毫秒，0 表示不限制；超时后自动中止并保留已抓数据）',
             hotReload: true
         },
         'crawl.hanime1.flushPath': {

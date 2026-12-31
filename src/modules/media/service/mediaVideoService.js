@@ -96,9 +96,11 @@ export async function checkVideoCanAdd({ category, author, uniqueId = null }) {
  * 创建完整视频记录并自动触发封面/视频源/弹幕的异步解析上传任务
  * @param {import('#types/mediaTypes.d.ts').MediaCreateOptions} videoObj - 视频创建参数
  * @param {boolean} [executeAsync=true] - 是否异步执行资源解析任务链
+ * @param {{ skipValidate?: boolean }} [options] - 可选控制项；skipValidate=true 时跳过已由调用方完成的过滤规则校验（调用方需自行保证已通过 checkVideoCanAdd / checkVideoFilterRules）
  * @returns {Promise<{ id: number }>}
  */
-export async function createVideo(videoObj, executeAsync = true) {
+export async function createVideo(videoObj, executeAsync = true, options = {}) {
+    const { skipValidate = false } = options;
     const { title, author, category, uploadTime, playlistTitle } = videoObj;
     // validate category
     const categoryExists = await categoriesRep.selectOneByName(category);
@@ -106,9 +108,11 @@ export async function createVideo(videoObj, executeAsync = true) {
     const categoryId = categoryExists.id;
     const uuid = generateUUID();
     let uniqueId = videoObj.uniqueId || uuid;
-    const toSave = await checkVideoFilterRulesByCategoryId(categoryId, author, uniqueId);
-    // cannot to save
-    toSave || __throwMessage('Video filter rules denied.');
+    if (!skipValidate) {
+        const toSave = await checkVideoFilterRulesByCategoryId(categoryId, author, uniqueId);
+        // cannot to save
+        toSave || __throwMessage('Video filter rules denied.');
+    }
     // handle author
     const authorId = await addAuthor(author, categoryId);
     // handle tags
